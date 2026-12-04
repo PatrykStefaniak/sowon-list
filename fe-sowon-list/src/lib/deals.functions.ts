@@ -28,11 +28,15 @@ export const getStores = createServerFn({ method: "GET" }).handler(async (): Pro
   }>;
   return raw
     .filter((s) => s.isActive === 1)
-    .map((s) => ({ id: s.storeID, name: s.storeName, icon: `https://www.cheapshark.com${s.images.icon}` }));
+    .map((s) => ({
+      id: s.storeID,
+      name: s.storeName,
+      icon: `https://www.cheapshark.com${s.images.icon}`,
+    }));
 });
 
 export const searchDeals = createServerFn({ method: "GET" })
-  .inputValidator((d) =>
+  .validator((d) =>
     z
       .object({
         title: z.string().trim().min(1).max(100),

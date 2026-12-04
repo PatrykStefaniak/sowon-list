@@ -29,3 +29,15 @@ Wishlist data uses the browser's `sowon-wishlist` localStorage key.
 
 App styling is in `src/styles/sowon.scss`; shared component styles and theme
 tokens are in `src/styles.css`. The original `../template` folder is unchanged.
+
+## Frontend organization
+
+The single page in `src/routes/index.tsx` coordinates shared state and composes
+`components/layout`, `components/search`, `components/results`, and
+`components/wishlist`. Reusable UI primitives live in `components/common`;
+shadcn's UI alias points there as well.
+
+Import values and types explicitly from their defining modules. Use inline
+`export const`, `export type`, and `export interface` declarations. Default
+exports remain for framework entry points and configuration. React components
+accept refs as props. Do not edit the generated `src/routeTree.gen.ts`.

@@ -24,7 +24,7 @@ declare global {
   }
 }
 
-export function reportLovableError(error: unknown, context: Record<string, unknown> = {}) {
+export const reportLovableError = (error: unknown, context: Record<string, unknown> = {}) => {
   if (typeof window === "undefined") return;
   window.__lovableEvents?.captureException?.(
     error,
@@ -48,13 +48,13 @@ export function reportLovableError(error: unknown, context: Record<string, unkno
     ...(stack !== undefined && { stack }),
     filename: window.location.pathname,
   });
-}
+};
 
 const MAX_SERIALIZED_LENGTH = 2000;
 
 // Loaders and server fns throw raw Responses and plain objects (a Supabase
 // `{ message, code, details }`), which String() reduces to "[object ...]".
-function describeThrown(error: unknown): string {
+const describeThrown = (error: unknown): string => {
   if (error instanceof Response) {
     return `Response ${error.status}${error.url ? ` at ${error.url}` : ""}`;
   }
@@ -67,4 +67,4 @@ function describeThrown(error: unknown): string {
   } catch {
     return String(error);
   }
-}
+};

@@ -4,9 +4,9 @@
 let lastCapturedError: { error: unknown; at: number } | undefined;
 const TTL_MS = 5_000;
 
-function record(error: unknown) {
+const record = (error: unknown) => {
   lastCapturedError = { error, at: Date.now() };
-}
+};
 
 // h3's HTTPError serializes to {"status":500,"unhandled":true,"message":"HTTPError"} —
 // no stack, no cause — so a plain console.error(error) reaches the log pipeline with
@@ -15,7 +15,7 @@ function record(error: unknown) {
 const CAUSE_DEPTH_LIMIT = 5;
 const DESCRIPTION_LENGTH_LIMIT = 8_000;
 
-export function describeError(error: unknown): string {
+export const describeError = (error: unknown): string => {
   const parts: string[] = [];
   let current: unknown = error;
   for (let depth = 0; depth < CAUSE_DEPTH_LIMIT && current != null; depth++) {
@@ -29,25 +29,25 @@ export function describeError(error: unknown): string {
     current = current.cause;
   }
   return parts.join("\n").slice(0, DESCRIPTION_LENGTH_LIMIT);
-}
+};
 
-function describeStatus(error: Error): string {
+const describeStatus = (error: Error): string => {
   const { status, statusCode } = error as { status?: unknown; statusCode?: unknown };
   const value = status ?? statusCode;
   return typeof value === "number" ? ` (status ${value})` : "";
-}
+};
 
-function safeStringify(value: unknown): string {
+const safeStringify = (value: unknown): string => {
   try {
     return JSON.stringify(value) ?? String(value);
   } catch {
     return String(value);
   }
-}
+};
 
-function isErrorLike(value: unknown): value is Error {
+const isErrorLike = (value: unknown): value is Error => {
   return value instanceof Error;
-}
+};
 
 // Wrap console.error so errors logged by any layer — including h3's internal
 // unhandled-error logging, which this file cannot hook directly — are both
@@ -69,7 +69,7 @@ if (typeof globalThis.addEventListener === "function") {
   );
 }
 
-export function consumeLastCapturedError(): unknown {
+export const consumeLastCapturedError = (): unknown => {
   if (!lastCapturedError) return undefined;
   if (Date.now() - lastCapturedError.at > TTL_MS) {
     lastCapturedError = undefined;
@@ -78,4 +78,4 @@ export function consumeLastCapturedError(): unknown {
   const { error } = lastCapturedError;
   lastCapturedError = undefined;
   return error;
-}
+};
