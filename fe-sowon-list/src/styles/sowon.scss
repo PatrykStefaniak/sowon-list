@@ -1,0 +1,126 @@
+// Sowon List — hacker console theme with frosted glass panels.
+$green: oklch(0.86 0.25 145);
+$green-dim: oklch(0.6 0.16 145);
+$bg: oklch(0.13 0.02 160);
+$glass: oklch(0.2 0.03 160 / 0.45);
+$line: oklch(0.86 0.25 145 / 0.18);
+$text: oklch(0.93 0.03 145);
+$muted: oklch(0.62 0.05 150);
+$warn: oklch(0.72 0.2 30);
+$mono: "JetBrains Mono", ui-monospace, monospace;
+
+@mixin glow($a: 0.35) { box-shadow: 0 0 24px unquote("oklch(0.86 0.25 145 / #{$a})"); }
+
+html, body { background: $bg; color: $text; font-family: $mono; }
+
+.sowon {
+  position: relative; min-height: 100vh; overflow-x: hidden; padding: 2rem clamp(1rem, 4vw, 3rem) 4rem;
+  background:
+    radial-gradient(60rem 40rem at 10% -10%, oklch(0.5 0.2 145 / 0.25), transparent 60%),
+    radial-gradient(50rem 30rem at 110% 20%, oklch(0.45 0.15 180 / 0.2), transparent 60%), $bg;
+
+  &__grid-bg {
+    position: fixed; inset: 0; pointer-events: none; opacity: 0.35;
+    background-image: linear-gradient($line 1px, transparent 1px), linear-gradient(90deg, $line 1px, transparent 1px);
+    background-size: 40px 40px;
+    mask-image: radial-gradient(ellipse at center, black 30%, transparent 80%);
+    &::after { content: ""; position: absolute; inset: 0;
+      background: repeating-linear-gradient(0deg, oklch(0 0 0 / 0.25) 0 1px, transparent 1px 3px); }
+  }
+  &__header { position: relative; margin-bottom: 2rem; }
+  &__brand { display: flex; align-items: center; gap: 0.75rem;
+    h1 { font-size: clamp(2rem, 5vw, 3.25rem); font-weight: 800; letter-spacing: -0.03em; color: $green;
+      text-shadow: 0 0 18px oklch(0.86 0.25 145 / 0.6);
+      span { color: $text; text-shadow: none; } }
+  }
+  &__brand-icon { width: 2.25rem; height: 2.25rem; color: $green; }
+  &__cursor { width: 0.9rem; height: 2.4rem; background: $green; animation: blink 1s steps(1) infinite; }
+  &__tagline { color: $muted; margin-top: 0.5rem; }
+
+  &__layout { position: relative; display: grid; gap: 1.5rem; grid-template-columns: minmax(0, 1fr);
+    @media (min-width: 1024px) { grid-template-columns: minmax(0, 1fr) 360px; align-items: start; } }
+  &__main { display: grid; gap: 1.5rem; min-width: 0; }
+}
+
+.glass {
+  background: $glass; border: 1px solid $line; border-radius: 14px;
+  backdrop-filter: blur(16px) saturate(140%);
+  box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.06), 0 20px 50px -20px oklch(0 0 0 / 0.7);
+}
+.panel { padding: 1.25rem; display: grid; gap: 0.9rem;
+  &__label { font-size: 0.75rem; color: $green-dim; text-transform: lowercase; letter-spacing: 0.04em; }
+}
+
+.search-row { display: flex; gap: 0.6rem; align-items: center;
+  &__prompt { color: $green; font-weight: 700; font-size: 1.25rem; }
+  &__input { flex: 1; }
+}
+.sowon input[data-slot="input"], .sowon input {
+  background: oklch(0.1 0.02 160 / 0.6); border-color: $line; color: $text; font-family: $mono;
+  &:focus-visible { border-color: $green; @include glow(0.25); }
+}
+
+.btn-neon {
+  background: $green; color: $bg; font-weight: 700; font-family: $mono;
+  &:hover:not(:disabled) { background: oklch(0.92 0.22 145); @include glow(0.5); }
+}
+
+.stores { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.chip {
+  display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.3rem 0.65rem; border-radius: 999px;
+  border: 1px solid $line; background: oklch(0.1 0.02 160 / 0.4); color: $muted; font-size: 0.75rem;
+  cursor: pointer; transition: all 0.15s;
+  img { border-radius: 3px; filter: grayscale(1); }
+  &:hover { color: $text; border-color: $green-dim; }
+  &--on { color: $green; border-color: $green; background: oklch(0.86 0.25 145 / 0.1); @include glow(0.2);
+    img { filter: none; } }
+}
+
+.filters { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  &__item { display: grid; gap: 0.5rem; } }
+.neon-slider {
+  [data-slot="slider-track"] { background: oklch(0.3 0.04 160); }
+  [data-slot="slider-range"] { background: $green; }
+  [data-slot="slider-thumb"] { border-color: $green; background: $bg; @include glow(0.5); }
+}
+.neon-check { border-color: $green-dim;
+  &[data-state="checked"] { background: $green; color: $bg; border-color: $green; } }
+
+.results__head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.results { display: grid; gap: 0.5rem; }
+.deal {
+  display: grid; grid-template-columns: auto 92px minmax(0, 1fr) auto; gap: 0.85rem; align-items: center;
+  padding: 0.6rem 0.75rem; border-radius: 10px; border: 1px solid transparent;
+  background: oklch(0.1 0.02 160 / 0.35); transition: border-color 0.15s, background 0.15s;
+  &:hover { border-color: $line; }
+  &--selected { border-color: $green; background: oklch(0.86 0.25 145 / 0.07); }
+  &__thumb { width: 92px; height: 35px; object-fit: cover; border-radius: 4px; }
+  &__info { min-width: 0; }
+  &__title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  &__meta { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; color: $muted; font-size: 0.72rem;
+    a { color: $green-dim; &:hover { color: $green; } } }
+  &__price { display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem;
+    s { color: $muted; } strong { color: $green; font-size: 1rem; } }
+  @media (max-width: 600px) { grid-template-columns: auto minmax(0, 1fr) auto; .deal__thumb { display: none; } }
+}
+.discount { background: oklch(0.86 0.25 145 / 0.15); color: $green; padding: 0.1rem 0.4rem; border-radius: 4px; font-size: 0.7rem; font-weight: 700; }
+.tag { border: 1px solid $green-dim; color: $green-dim; padding: 0 0.35rem; border-radius: 4px; }
+
+.wishlist { @media (min-width: 1024px) { position: sticky; top: 1.5rem; max-height: calc(100vh - 3rem); overflow-y: auto; }
+  ul { display: grid; gap: 0.6rem; } }
+.wish {
+  padding: 0.75rem; border-radius: 10px; border: 1px solid $line; background: oklch(0.1 0.02 160 / 0.4); display: grid; gap: 0.45rem;
+  &__top { display: flex; justify-content: space-between; gap: 0.5rem; }
+  &__title { font-weight: 600; font-size: 0.85rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  &__targets { display: grid; grid-template-columns: auto 1fr 1fr; gap: 0.4rem; align-items: center; color: $green-dim;
+    input { height: 2rem; font-size: 0.75rem; } }
+  &__hit { color: $bg; background: $green; font-weight: 800; font-size: 0.72rem; padding: 0.25rem 0.5rem; border-radius: 4px; }
+  &--hit { border-color: $green; @include glow(0.35); }
+}
+.icon-btn { color: $muted; background: none; border: 0; cursor: pointer; &:hover { color: $warn; } }
+
+.muted { color: $muted; font-size: 0.85rem; }
+.error { color: $warn; font-size: 0.85rem; }
+.blink { animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .blink, .sowon__cursor { animation: none; } }
