@@ -32,10 +32,10 @@ tokens are in `src/styles.css`. The original `../template` folder is unchanged.
 
 ## Frontend organization
 
-The single page in `src/routes/index.tsx` coordinates shared state and composes
-`components/layout`, `components/search`, `components/results`, and
-`components/wishlist`. Reusable UI primitives live in `components/common`;
-shadcn's UI alias points there as well.
+`src/routes/index.tsx` registers the home page and preloads the store catalog.
+`src/features/wishlist` owns the page composition, shared state, and query
+definitions. Reusable UI primitives live in `components/common`; shadcn's UI
+alias points there as well.
 
 Import values and types explicitly from their defining modules. Use inline
 `export const`, `export type`, and `export interface` declarations. Default
