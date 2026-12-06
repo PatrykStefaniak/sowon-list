@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/common/button";
 import { getSearchIdentity, homeRoute } from "@/features/wishlist/home-search";
@@ -13,26 +13,22 @@ export const ResultsPanel = () => {
   const { q, stores = [], maxPrice, minDiscount } = homeRoute.useSearch();
   const identity = getSearchIdentity(q, stores);
   const dispatch = useAppDispatch();
-  const selection = useAppSelector((state) => state.searchUi);
+  const selectedIds = useAppSelector((state) =>
+    state.searchUi.identity === identity ? state.searchUi.selectedIds : undefined,
+  );
   const items = useAppSelector((state) => state.wishlist.items);
   const wishlistReady = useAppSelector((state) => state.wishlist.ready);
   const inWishlist = useMemo(() => new Set(items.map((item) => item.dealID)), [items]);
 
-  useEffect(() => {
-    dispatch(searchUiSlice.actions.searchChanged(identity));
-  }, [dispatch, identity]);
-
-  const selected = new Set(selection.identity === identity ? selection.selectedIds : []);
-  const { results, filterError } = useDealSearch(q, stores);
+  const selected = new Set(selectedIds);
+  const results = useDealSearch(q, stores);
   const deals = results.data?.deals;
   const filtered = (deals ?? []).filter((deal) => passesFilters(deal, maxPrice, minDiscount));
   const eligible = filtered.filter(
     (deal) => selected.has(deal.dealID) && !inWishlist.has(deal.dealID),
   );
   const error =
-    filterError ??
-    results.data?.error ??
-    (results.isError ? "Store search is unavailable right now." : undefined);
+    results.data?.error ?? (results.isError ? "Store search is unavailable right now." : undefined);
 
   const addSelected = () => {
     dispatch(

@@ -17,6 +17,10 @@
 .store-catalog {
   gap: 0.5rem;
   display: grid;
+  &__group {
+    display: grid;
+    gap: 0.35rem;
+  }
 }
 
 .stores {
@@ -34,10 +38,12 @@
   background: oklch(0.1 0.02 160 / 0.4);
   color: theme.$muted;
   font-size: 0.75rem;
-  cursor: pointer;
-  &:hover {
-    color: theme.$text;
-    border-color: theme.$green-dim;
+  &:where(button) {
+    cursor: pointer;
+    &:hover {
+      color: theme.$text;
+      border-color: theme.$green-dim;
+    }
   }
   &:focus-visible {
     outline: 2px solid theme.$green;

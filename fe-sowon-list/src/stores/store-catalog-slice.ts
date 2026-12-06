@@ -1,12 +1,12 @@
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
-import type { CatalogStore } from "@/lib/store-catalog";
+import type { CatalogSnapshot } from "@/lib/store-catalog";
 
 const initialState: {
-  stores: CatalogStore[];
+  catalog: CatalogSnapshot | null;
   status: "idle" | "loading" | "succeeded" | "failed";
   error: string | null;
 } = {
-  stores: [],
+  catalog: null,
   status: "idle",
   error: null,
 };
@@ -15,14 +15,14 @@ export const storeCatalogSlice = createSlice({
   name: "storeCatalog",
   initialState,
   reducers: {
-    requestStarted: (state, { payload }: PayloadAction<CatalogStore[] | undefined>) => {
+    requestStarted: (state, { payload }: PayloadAction<CatalogSnapshot | undefined>) => {
       state.status = "loading";
       state.error = null;
-      if (payload !== undefined) state.stores = payload;
+      if (payload !== undefined) state.catalog = payload;
     },
-    requestSucceeded: (state, { payload }: PayloadAction<CatalogStore[]>) => {
+    requestSucceeded: (state, { payload }: PayloadAction<CatalogSnapshot>) => {
       state.status = "succeeded";
-      state.stores = payload;
+      state.catalog = payload;
     },
     requestFailed: (state, { payload }: PayloadAction<string>) => {
       state.status = "failed";

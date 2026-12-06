@@ -11,7 +11,7 @@ export const useStores = () => {
 
   const loadStores = useCallback(async () => {
     const { status } = appStore.getState().storeCatalog;
-    if (status === "loading" || status === "succeeded") return;
+    if (status === "loading") return;
 
     const { requestStarted, requestSucceeded, requestFailed } = storeCatalogSlice.actions;
     appStore.dispatch(requestStarted(status === "idle" ? loadCachedStores() : undefined));

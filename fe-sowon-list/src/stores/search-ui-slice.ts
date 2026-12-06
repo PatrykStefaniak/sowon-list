@@ -1,8 +1,16 @@
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
+import { toCatalogStoreId } from "@/lib/store-catalog";
 
-const initialState: { identity: string | null; selectedIds: string[] } = {
+type StoreDraft = { identity: string; picked: string[] };
+
+const initialState: {
+  identity: string | null;
+  selectedIds: string[];
+  storeDraft: StoreDraft | null;
+} = {
   identity: null,
   selectedIds: [],
+  storeDraft: null,
 };
 
 export const searchUiSlice = createSlice({
@@ -10,9 +18,28 @@ export const searchUiSlice = createSlice({
   initialState,
   reducers: {
     searchChanged: (state, { payload }: PayloadAction<string>) => {
+      if (state.storeDraft?.identity !== payload) state.storeDraft = null;
       if (state.identity === payload) return;
       state.identity = payload;
       state.selectedIds = [];
+    },
+    storeToggled: (
+      state,
+      { payload }: PayloadAction<{ identity: string; submittedStores: string[]; id: string }>,
+    ) => {
+      const { identity, submittedStores, id } = payload;
+      const picked =
+        state.storeDraft?.identity === identity ? state.storeDraft.picked : submittedStores;
+      const remaining = picked.filter(
+        (storeId) => storeId !== id && toCatalogStoreId(storeId) !== id,
+      );
+      state.storeDraft = {
+        identity,
+        picked: remaining.length === picked.length ? [...picked, id] : remaining,
+      };
+    },
+    storeFiltersCleared: (state, { payload }: PayloadAction<string>) => {
+      state.storeDraft = { identity: payload, picked: [] };
     },
     selectionCleared: (state) => {
       if (state.selectedIds.length) state.selectedIds = [];

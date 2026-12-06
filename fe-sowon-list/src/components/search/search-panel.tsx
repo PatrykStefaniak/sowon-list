@@ -8,26 +8,23 @@ import {
   storeSelectionSchema,
 } from "@/features/wishlist/home-search";
 import { searchUiSlice } from "@/stores/search-ui-slice";
-import { useAppDispatch, useAppSelector } from "@/stores/use-app-store";
+import { useAppDispatch } from "@/stores/use-app-store";
 import { dealTitleSchema } from "@/lib/deal-search-fields";
+import { useStoreDraft } from "@/hooks/use-store-draft";
 import { StoreCatalog } from "./store-catalog";
 import { SearchFilters } from "./search-filters";
 
-export const SearchPanel = ({ onRetryStores }: { onRetryStores: () => Promise<void> }) => {
+export const SearchPanel = () => {
   const { q, stores = [] } = homeRoute.useSearch();
-  const catalog = useAppSelector((state) => state.storeCatalog.stores);
   const identity = getSearchIdentity(q, stores);
   const dispatch = useAppDispatch();
   const navigate = homeRoute.useNavigate();
-  const [draft, setDraft] = useState({ identity, title: q ?? "", picked: stores });
+  const [draft, setDraft] = useState({ identity, title: q ?? "" });
+  const { picked } = useStoreDraft();
 
   if (draft.identity !== identity) {
-    setDraft({ identity, title: q ?? "", picked: stores });
+    setDraft({ identity, title: q ?? "" });
   }
-
-  const resolveSelection = (ids: string[]) =>
-    ids.map((id) => catalog.find((store) => store.cheapSharkId === id)?.id ?? id);
-  const picked = resolveSelection(draft.picked);
 
   const onSubmit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -45,18 +42,6 @@ export const SearchPanel = ({ onRetryStores }: { onRetryStores: () => Promise<vo
         minDiscount,
       }),
       resetScroll: false,
-    });
-  };
-
-  const toggleStore = (id: string) => {
-    setDraft((current) => {
-      const selection = resolveSelection(current.picked);
-      return {
-        ...current,
-        picked: selection.includes(id)
-          ? selection.filter((pickedId) => pickedId !== id)
-          : [...selection, id],
-      };
     });
   };
 
@@ -80,12 +65,7 @@ export const SearchPanel = ({ onRetryStores }: { onRetryStores: () => Promise<vo
         </Button>
       </div>
 
-      <StoreCatalog
-        picked={picked}
-        onToggle={toggleStore}
-        onClear={() => setDraft((current) => ({ ...current, picked: [] }))}
-        onRetry={onRetryStores}
-      />
+      <StoreCatalog />
       <SearchFilters />
     </form>
   );

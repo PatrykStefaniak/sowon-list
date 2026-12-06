@@ -14,22 +14,30 @@ import { validateHomeSearch } from "@/features/wishlist/home-search";
 import { WishlistPage } from "@/features/wishlist/wishlist-page";
 import { searchDeals, type Deal } from "@/lib/deals.functions";
 import { getStores } from "@/lib/stores.functions";
+import type { CatalogSnapshot } from "@/lib/store-catalog";
 import { createAppStore } from "@/stores/store";
 
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
 vi.mock("@/lib/deals.functions", () => ({ searchDeals: vi.fn() }));
 vi.mock("@/lib/stores.functions", () => ({ getStores: vi.fn() }));
 
-const stores = [
-  {
-    id: "epic-games",
-    name: "Epic Games",
-    baseUrl: "https://store.epicgames.com",
-    cheapSharkId: "125",
-  },
-  { id: "gog", name: "GOG", baseUrl: "https://www.gog.com", cheapSharkId: "7" },
-  { id: "steam", name: "Steam", baseUrl: "https://store.steampowered.com", cheapSharkId: "1" },
-];
+const stores: CatalogSnapshot = {
+  regionalStores: [
+    { id: "gog", name: "GOG", baseUrl: null, searchAvailable: false },
+    {
+      id: "steam",
+      name: "Steam",
+      baseUrl: "https://store.steampowered.com",
+      searchAvailable: false,
+    },
+  ],
+  usOnlyStores: [
+    { id: "cheapshark:125", name: "Epic Games", region: "US" },
+    { id: "cheapshark:7", name: "GOG", region: "US" },
+    { id: "cheapshark:1", name: "Steam", region: "US" },
+  ],
+  usCatalogStatus: "fresh",
+};
 
 const deals: Deal[] = [
   {
@@ -99,7 +107,12 @@ afterEach(() => {
 describe("Page sections", () => {
   it("searches selected stores, filters results, and persists wishlist target edits and removal", async () => {
     await renderPage();
-    const catalog = await screen.findByRole("list", { name: "Store catalog" });
+    const catalog = await screen.findByRole("list", { name: "US-only stores" });
+    const regional = screen.getByRole("list", { name: "Regional stores" });
+    expect(
+      regional.compareDocumentPosition(catalog) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(within(regional).getByRole("button", { name: "Steam", pressed: false })).toBeEnabled();
     expect(
       within(catalog)
         .getAllByRole("listitem")
@@ -155,7 +168,7 @@ describe("Page sections", () => {
     expect(screen.getByRole("checkbox", { name: "Select First game" })).toBeEnabled();
   });
 
-  it("keeps the wishlist usable and waits for the catalog before applying slug filters", async () => {
+  it("keeps the wishlist usable and waits for the catalog before applying US store filters", async () => {
     let finishCatalogRequest: (value: typeof stores) => void = () => {};
     vi.mocked(getStores).mockReturnValueOnce(
       new Promise((resolve) => {
@@ -163,10 +176,10 @@ describe("Page sections", () => {
       }),
     );
     localStorage.setItem("sowon-wishlist", JSON.stringify([{ ...deals[0], price: 10 }]));
-    await renderPage("/?q=game&stores=%5B%22steam%22%5D");
+    await renderPage("/?q=game&stores=%5B%22cheapshark%3A1%22%5D");
 
     expect(screen.getByRole("status")).toHaveTextContent("Loading stores");
-    expect(screen.queryByRole("list", { name: "Store catalog" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "US-only stores" })).not.toBeInTheDocument();
     expect(searchDeals).not.toHaveBeenCalled();
     const wishlist = screen.getByRole("complementary");
     expect(within(wishlist).getByText("First game")).toBeInTheDocument();
@@ -174,7 +187,10 @@ describe("Page sections", () => {
     expect(within(wishlist).queryByText("First game")).not.toBeInTheDocument();
 
     await act(async () => finishCatalogRequest(stores));
-    expect(screen.getByRole("button", { name: "Steam" })).toHaveAttribute("aria-pressed", "true");
+    const usStores = screen.getByRole("list", { name: "US-only stores" });
+    expect(
+      within(usStores).getByRole("button", { name: "Steam", pressed: true }),
+    ).toBeInTheDocument();
     await waitFor(() =>
       expect(searchDeals).toHaveBeenLastCalledWith({ data: { title: "game", storeIDs: ["1"] } }),
     );
@@ -182,32 +198,35 @@ describe("Page sections", () => {
   });
 
   it("shows a first-load error without inventing stores and allows an unfiltered search", async () => {
+    localStorage.setItem("sowon-store-catalog", JSON.stringify(stores.regionalStores));
     vi.mocked(getStores).mockRejectedValueOnce(new Error("Backend unavailable"));
     await renderPage("/?q=game");
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the store catalog.");
-    expect(screen.queryByRole("list", { name: "Store catalog" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Regional stores" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "US-only stores" })).not.toBeInTheDocument();
     await waitFor(() =>
       expect(searchDeals).toHaveBeenLastCalledWith({ data: { title: "game", storeIDs: [] } }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Retry loading stores" }));
-    await screen.findByRole("list", { name: "Store catalog" });
+    await screen.findByRole("list", { name: "US-only stores" });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("uses the last successful catalog during an outage and replaces it on retry", async () => {
     await renderPage();
-    await screen.findByRole("list", { name: "Store catalog" });
+    await screen.findByRole("list", { name: "US-only stores" });
     cleanup();
     client.clear();
 
     vi.mocked(getStores).mockRejectedValueOnce(new Error("Backend unavailable"));
-    vi.mocked(getStores).mockResolvedValueOnce([]);
+    vi.mocked(getStores).mockResolvedValueOnce({ ...stores, regionalStores: [], usOnlyStores: [] });
     await renderPage();
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Showing the last loaded store list.",
     );
+    expect(screen.getByRole("list", { name: "Regional stores" })).toBeInTheDocument();
     const epic = screen.getByRole("button", { name: "Epic Games" });
     fireEvent.click(epic);
     expect(epic).toHaveAttribute("aria-pressed", "true");
@@ -223,7 +242,8 @@ describe("Page sections", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Retry loading stores" }));
-    expect(await screen.findByText("No stores in the catalog.")).toBeInTheDocument();
+    expect(await screen.findByText("No US-only stores in the catalog.")).toBeInTheDocument();
+    expect(screen.getByText("No regional stores in the catalog.")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(getStores).toHaveBeenCalledTimes(3);
     fireEvent.click(screen.getByRole("button", { name: "Clear store filters" }));
@@ -233,20 +253,58 @@ describe("Page sections", () => {
     );
   });
 
-  it("does not silently broaden a search when a new store has no CheapShark mapping", async () => {
-    vi.mocked(getStores).mockResolvedValue([
-      { id: "new-store", name: "New Store", baseUrl: "https://example.com" },
-    ]);
-    await renderPage();
-    const store = screen.getByRole("button", { name: "New Store" });
-    fireEvent.click(store);
-    expect(store).toHaveAttribute("aria-pressed", "true");
-    fireEvent.change(screen.getByRole("textbox", { name: "Game title" }), {
-      target: { value: "game" },
+  it("keeps regional stores visible when US-only stores are unavailable and can retry", async () => {
+    vi.mocked(getStores).mockResolvedValueOnce({
+      ...stores,
+      usOnlyStores: [],
+      usCatalogStatus: "unavailable",
     });
-    fireEvent.click(screen.getByRole("button", { name: /run search/i }));
+    await renderPage();
+    expect(await screen.findByText("No US-only stores in the catalog.")).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Regional stores" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
-    await screen.findByText(/doesn't support all selected stores/);
+    fireEvent.click(screen.getByRole("button", { name: "Retry loading stores" }));
+    await screen.findByRole("list", { name: "US-only stores" });
+    expect(getStores).toHaveBeenCalledTimes(2);
+  });
+
+  it("submits regional picks without searching other stores and searches only the US picks when mixed", async () => {
+    const router = await renderPage("/?q=game");
+    await screen.findByText("First game");
+    const regionalStores = within(screen.getByRole("list", { name: "Regional stores" }));
+    const usStores = within(screen.getByRole("list", { name: "US-only stores" }));
+    const regionalSteam = regionalStores.getByRole("button", { name: "Steam", pressed: false });
+    const usSteam = usStores.getByRole("button", { name: "Steam", pressed: false });
+    const runSearch = screen.getByRole("button", { name: /Run search/ });
+
+    fireEvent.click(regionalSteam);
+    expect(regionalSteam).toHaveAttribute("aria-pressed", "true");
+    expect(usSteam).toHaveAttribute("aria-pressed", "false");
+    expect(router.state.location.search).not.toHaveProperty("stores");
+    fireEvent.click(runSearch);
+
+    await waitFor(() => {
+      expect(router.state.location.search.stores).toEqual(["steam"]);
+      expect(screen.queryByText("First game")).not.toBeInTheDocument();
+    });
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(searchDeals).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(usSteam);
+    expect(usSteam).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(runSearch);
+    await screen.findByText("First game");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(router.state.location.search.stores).toEqual(["cheapshark:1", "steam"]);
+    expect(searchDeals).toHaveBeenLastCalledWith({ data: { title: "game", storeIDs: ["1"] } });
+  });
+
+  it("does not silently broaden a search when a saved filter names an unknown store", async () => {
+    await renderPage("/?q=game&stores=%5B%22removed-store%22%5D");
+
+    await screen.findByRole("list", { name: "US-only stores" });
+    expect(screen.getByRole("button", { name: "Clear store filters" })).toBeEnabled();
     expect(searchDeals).not.toHaveBeenCalled();
   });
 
@@ -277,15 +335,16 @@ describe("Page sections", () => {
     const title = screen.getByRole("textbox", { name: "Game title" });
     const price = screen.getByRole("spinbutton", { name: /max price/ });
     await screen.findByText("First game");
+    const usStores = within(screen.getByRole("list", { name: "US-only stores" }));
     expect(title).toHaveValue("old game");
     expect(price).toHaveValue(15);
     expect(screen.getByRole("slider")).toHaveAttribute("aria-valuenow", "30");
-    expect(screen.getByRole("button", { name: "Steam" })).toHaveAttribute("aria-pressed", "true");
+    expect(usStores.getByRole("button", { name: "Steam", pressed: true })).toBeInTheDocument();
     expect(searchDeals).toHaveBeenLastCalledWith({ data: { title: "old game", storeIDs: ["1"] } });
     expect(screen.queryByText("Second game")).not.toBeInTheDocument();
 
     fireEvent.change(title, { target: { value: "new game" } });
-    fireEvent.click(screen.getByRole("button", { name: "GOG" }));
+    fireEvent.click(usStores.getByRole("button", { name: "GOG" }));
     fireEvent.change(price, { target: { value: "0" } });
     await screen.findByText(/no matches/);
     expect(title).toHaveValue("new game");
@@ -300,20 +359,26 @@ describe("Page sections", () => {
     await waitFor(() => expect(searchDeals).toHaveBeenCalledTimes(2));
     expect(router.state.location.search).toMatchObject({
       q: "new game",
-      stores: ["gog", "steam"],
+      stores: ["cheapshark:1", "cheapshark:7"],
       minDiscount: 30,
     });
     expect(searchDeals).toHaveBeenLastCalledWith({
-      data: { title: "new game", storeIDs: ["7", "1"] },
+      data: { title: "new game", storeIDs: ["1", "7"] },
     });
     expect(screen.getByRole("button", { name: /add to wishlist/i })).toBeDisabled();
 
+    fireEvent.click(usStores.getByRole("button", { name: "Epic Games", pressed: false }));
     await act(async () => router.history.back());
     await waitFor(() => {
       expect(screen.getByRole("textbox", { name: "Game title" })).toHaveValue("old game");
     });
-    expect(screen.getByRole("button", { name: "GOG" })).toHaveAttribute("aria-pressed", "false");
+    expect(usStores.getByRole("button", { name: "GOG", pressed: false })).toBeInTheDocument();
     expect(router.state.location.search).toMatchObject({ q: "old game", minDiscount: 30 });
+    await act(async () => router.history.forward());
+    expect(usStores.getByRole("button", { name: "GOG", pressed: true })).toBeInTheDocument();
+    expect(
+      usStores.getByRole("button", { name: "Epic Games", pressed: false }),
+    ).toBeInTheDocument();
   });
 
   it("clears selection on an identical submit and only counts visible eligible deals", async () => {

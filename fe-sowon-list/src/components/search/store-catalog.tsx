@@ -1,58 +1,42 @@
 import { Button } from "@/components/common/button";
+import { useStoreDraft } from "@/hooks/use-store-draft";
+import { useStores } from "@/hooks/use-stores";
 import { useAppSelector } from "@/stores/use-app-store";
+import { StoreCatalogRegional } from "./store-catalog-regional";
+import { StoreCatalogUs } from "./store-catalog-us";
 
-type StoreCatalogProps = {
-  picked: string[];
-  onToggle: (id: string) => void;
-  onClear: () => void;
-  onRetry: () => Promise<void>;
-};
-
-export const StoreCatalog = ({ picked, onToggle, onClear, onRetry }: StoreCatalogProps) => {
-  const { stores, status, error } = useAppSelector((state) => state.storeCatalog);
+export const StoreCatalog = () => {
+  const retryStores = useStores();
+  const { picked, clearStores } = useStoreDraft();
+  const { catalog, status, error } = useAppSelector((state) => state.storeCatalog);
+  const canRetry =
+    status === "failed" || (status === "succeeded" && catalog?.usCatalogStatus === "unavailable");
 
   return (
     <div className="store-catalog">
       <div className="panel__label">// stores ({picked.length || "all"})</div>
-      {stores.length > 0 && (
-        <ul className="stores" aria-label="Store catalog">
-          {stores.map((store) => (
-            <li key={store.id}>
-              <button
-                type="button"
-                className="chip"
-                aria-pressed={picked.includes(store.id)}
-                onClick={() => onToggle(store.id)}
-              >
-                {store.name}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {picked.some((id) => !stores.some((store) => store.id === id)) && (
-        <Button type="button" size="sm" variant="outline" onClick={onClear}>
+      <StoreCatalogRegional />
+      <StoreCatalogUs />
+      {picked.length > 0 && (
+        <Button type="button" size="sm" variant="outline" onClick={clearStores}>
           Clear store filters
         </Button>
       )}
       {(status === "idle" || status === "loading") && (
         <p className="muted" role="status">
-          {stores.length > 0 ? "Refreshing stores…" : "Loading stores…"}
+          {catalog ? "Refreshing stores…" : "Loading stores…"}
         </p>
       )}
       {status === "failed" && (
-        <>
-          <p className="error" role="alert">
-            {error}
-            {stores.length > 0 && " Showing the last loaded store list."}
-          </p>
-          <Button type="button" size="sm" variant="outline" onClick={() => void onRetry()}>
-            Retry loading stores
-          </Button>
-        </>
+        <p className="error" role="alert">
+          {error}
+          {catalog && " Showing the last loaded store list."}
+        </p>
       )}
-      {status === "succeeded" && stores.length === 0 && (
-        <p className="muted">No stores in the catalog.</p>
+      {canRetry && (
+        <Button type="button" size="sm" variant="outline" onClick={() => void retryStores()}>
+          Retry loading stores
+        </Button>
       )}
     </div>
   );

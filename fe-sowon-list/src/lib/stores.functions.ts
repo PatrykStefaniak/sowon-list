@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { storesSchema } from "@/lib/store-catalog";
+import { storesSchema, usCatalogStatusSchema } from "@/lib/store-catalog";
 
 export const getStores = createServerFn({ method: "GET" }).handler(async () => {
   const origin =
@@ -13,5 +13,7 @@ export const getStores = createServerFn({ method: "GET" }).handler(async () => {
   });
   if (!response.ok) throw new Error(`Store catalog request failed (HTTP ${response.status})`);
 
-  return storesSchema.parse(await response.json());
+  const stores = storesSchema.parse(await response.json());
+  const status = usCatalogStatusSchema.safeParse(response.headers.get("CheapShark-Catalog-Status"));
+  return { ...stores, usCatalogStatus: status.success ? status.data : null };
 });
