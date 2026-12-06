@@ -79,6 +79,9 @@ resolves to `@/components/common`; keep it aligned with component locations.
 
 ## Behavior and server boundaries
 
+- Do not add temporary UI, placeholder copy, or interim workarounds for
+  unfinished changes. If a change has no effect or introduces a known
+  regression, report it in the handoff instead of adding a message to the app.
 - Keep query definitions and query keys shared between preloading and rendering
   when using a route preload. Deal search uses `skipToken` until a search is submitted.
 - Create the QueryClient inside `getRouter()` for each request. A module-level

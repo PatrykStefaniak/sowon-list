@@ -29,9 +29,12 @@ defaults to `http://localhost:8080` in development. Set the server-side
 `SOWON_BACKEND_ORIGIN` environment variable for production, preview, or a
 different development backend address.
 
-Deal search and saved deal links still use CheapShark. Store filters use the
-provider IDs supplied by the backend. The app can show a cached copy of the
-last successful catalog response while refreshing or if the request fails.
+The catalog displays regional stores above US-only stores. Both groups are
+selectable, but the current deal search only supports US-only stores. A
+regional-only selection does not run a search. Search URLs use catalog IDs
+such as `cheapshark:1`; deal search and saved deal links still use CheapShark.
+The app can show a cached copy of both groups while refreshing or if the
+request fails.
 Wishlist data still uses the browser's `sowon-wishlist` localStorage key.
 
 Shared app styles are in `src/styles.scss`. Keep custom styles in an SCSS
@@ -42,7 +45,7 @@ which loads before the app stylesheet.
 
 ## Frontend organization
 
-`src/routes/index.tsx` registers the home page. The wishlist page calls
+`src/routes/index.tsx` registers the home page. The store catalog calls
 `useStores` to load the catalog into Redux after hydration. The deal search
 query lives in `src/features/wishlist`. Reusable UI primitives live in
 `components/common`; shadcn's UI
