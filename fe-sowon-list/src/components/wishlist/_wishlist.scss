@@ -1,0 +1,68 @@
+@use "../../styles/theme";
+
+.wishlist {
+  @media (min-width: 1024px) {
+    position: sticky;
+    top: 1.5rem;
+    max-height: calc(100vh - 3rem);
+    overflow-y: auto;
+  }
+  ul {
+    display: grid;
+    gap: 0.6rem;
+  }
+}
+
+.wish {
+  padding: 0.75rem;
+  border-radius: 10px;
+  border: 1px solid theme.$line;
+  background: oklch(0.1 0.02 160 / 0.4);
+  display: grid;
+  gap: 0.45rem;
+  &__top {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  &__title {
+    font-weight: 600;
+    font-size: 0.85rem;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  &__targets {
+    display: grid;
+    grid-template-columns: auto 1fr 1fr;
+    gap: 0.4rem;
+    align-items: center;
+    color: theme.$green-dim;
+    input {
+      height: 2rem;
+      font-size: 0.75rem;
+    }
+  }
+  &__hit {
+    color: theme.$bg;
+    background: theme.$green;
+    font-weight: 800;
+    font-size: 0.72rem;
+    padding: 0.25rem 0.5rem;
+    border-radius: 4px;
+  }
+  &--hit {
+    border-color: theme.$green;
+    @include theme.glow(0.35);
+  }
+}
+
+.icon-btn {
+  color: theme.$muted;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  &:hover {
+    color: theme.$warn;
+  }
+}

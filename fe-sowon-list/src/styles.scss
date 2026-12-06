@@ -1,0 +1,108 @@
+@use "./styles/theme";
+@use "./features/wishlist/wishlist-page";
+@use "./components/layout/layout";
+@use "./components/search/search";
+@use "./components/results/results";
+@use "./components/wishlist/wishlist";
+
+html,
+body {
+  background: theme.$bg;
+  color: theme.$text;
+  font-family: theme.$mono;
+}
+
+.glass {
+  background: theme.$glass;
+  border: 1px solid theme.$line;
+  border-radius: 14px;
+  backdrop-filter: blur(16px) saturate(140%);
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.06),
+    0 20px 50px -20px oklch(0 0 0 / 0.7);
+}
+
+.panel {
+  padding: 1.25rem;
+  display: grid;
+  gap: 0.9rem;
+  &__label {
+    font-size: 0.75rem;
+    color: theme.$green-dim;
+    text-transform: lowercase;
+    letter-spacing: 0.04em;
+  }
+}
+
+.sowon input[data-slot="input"],
+.sowon input {
+  background: oklch(0.1 0.02 160 / 0.6);
+  border-color: theme.$line;
+  color: theme.$text;
+  font-family: theme.$mono;
+  &:focus-visible {
+    border-color: theme.$green;
+    @include theme.glow(0.25);
+  }
+}
+
+.btn-neon {
+  background: theme.$green;
+  color: theme.$bg;
+  font-weight: 700;
+  font-family: theme.$mono;
+  &:hover:not(:disabled) {
+    background: oklch(0.92 0.22 145);
+    @include theme.glow(0.5);
+  }
+}
+
+.deal__meta {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  color: theme.$muted;
+  font-size: 0.72rem;
+  a {
+    color: theme.$green-dim;
+    &:hover {
+      color: theme.$green;
+    }
+  }
+}
+
+.discount {
+  background: oklch(0.86 0.25 145 / 0.15);
+  color: theme.$green;
+  padding: 0.1rem 0.4rem;
+  border-radius: 4px;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.muted {
+  color: theme.$muted;
+  font-size: 0.85rem;
+}
+
+.error {
+  color: theme.$warn;
+  font-size: 0.85rem;
+}
+
+.blink {
+  animation: blink 1s steps(1) infinite;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .blink {
+    animation: none;
+  }
+}

@@ -1,0 +1,45 @@
+@use "../../styles/theme";
+
+.sowon {
+  &__header {
+    position: relative;
+    margin-bottom: 2rem;
+  }
+  &__brand {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    h1 {
+      font-size: clamp(2rem, 5vw, 3.25rem);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      color: theme.$green;
+      text-shadow: 0 0 18px oklch(0.86 0.25 145 / 0.6);
+      span {
+        color: theme.$text;
+        text-shadow: none;
+      }
+    }
+  }
+  &__brand-icon {
+    width: 2.25rem;
+    height: 2.25rem;
+    color: theme.$green;
+  }
+  &__cursor {
+    width: 0.9rem;
+    height: 2.4rem;
+    background: theme.$green;
+    animation: blink 1s steps(1) infinite;
+  }
+  &__tagline {
+    color: theme.$muted;
+    margin-top: 0.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sowon__cursor {
+    animation: none;
+  }
+}

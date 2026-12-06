@@ -1,0 +1,76 @@
+@use "../../styles/theme";
+
+.search-row {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  &__prompt {
+    color: theme.$green;
+    font-weight: 700;
+    font-size: 1.25rem;
+  }
+  &__input {
+    flex: 1;
+  }
+}
+
+.store-catalog {
+  gap: 0.5rem;
+  display: grid;
+}
+
+.stores {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid theme.$line;
+  background: oklch(0.1 0.02 160 / 0.4);
+  color: theme.$muted;
+  font-size: 0.75rem;
+  cursor: pointer;
+  &:hover {
+    color: theme.$text;
+    border-color: theme.$green-dim;
+  }
+  &:focus-visible {
+    outline: 2px solid theme.$green;
+    outline-offset: 2px;
+  }
+  &[aria-pressed="true"] {
+    color: theme.$green;
+    border-color: theme.$green;
+    background: oklch(0.86 0.25 145 / 0.1);
+    @include theme.glow(0.2);
+  }
+}
+
+.filters {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  &__item {
+    display: grid;
+    gap: 0.5rem;
+  }
+}
+
+.neon-slider {
+  [data-slot="slider-track"] {
+    background: oklch(0.3 0.04 160);
+  }
+  [data-slot="slider-range"] {
+    background: theme.$green;
+  }
+  [data-slot="slider-thumb"] {
+    border-color: theme.$green;
+    background: theme.$bg;
+    @include theme.glow(0.5);
+  }
+}

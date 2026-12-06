@@ -4,8 +4,8 @@ import { type ReactNode } from "react";
 import { Provider } from "react-redux";
 import type { AppStore } from "@/stores/store";
 
-import appCss from "../styles.css?url";
-import sowonCss from "../styles/sowon.scss?url";
+import tailwindCss from "../tailwind.css?url";
+import appCss from "../styles.scss?url";
 import { ErrorPage } from "@/components/layout/error-page";
 import { NotFoundPage } from "@/components/layout/not-found-page";
 
@@ -52,11 +52,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient; stor
       { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [
-      {
-        rel: "stylesheet",
-        href: appCss,
-      },
-      { rel: "stylesheet", href: sowonCss },
+      { rel: "stylesheet", href: tailwindCss },
+      { rel: "stylesheet", href: appCss },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {

@@ -101,12 +101,17 @@ resolves to `@/components/common`; keep it aligned with component locations.
 
 ## Styling and build configuration
 
-- Application styling lives in `src/styles/sowon.scss`; shared theme tokens and
-  Tailwind setup live in `src/styles.css`. Preserve existing class names,
-  responsive behavior, accessibility labels, and reduced-motion behavior during
-  structural refactors.
-- Tailwind v4 is configured through CSS. Keep CSS imports at the top, and use
-  oklch for theme colors. Load remote fonts through document stylesheet links.
+- Put shared application styles in `src/styles.scss` and reusable Sass values
+  and mixins in `src/styles/_theme.scss`. Keep custom styles alongside their owners:
+  use one SCSS partial per component group or feature page by default, and split
+  into per-component partials when that clarifies ownership. Utility-only folders
+  don't need an SCSS file. Register each partial once with `@use` in
+  `src/styles.scss`, not in individual TSX files.
+- Preserve existing class names, responsive behavior, accessibility labels, and
+  reduced-motion behavior during structural refactors.
+- Tailwind v4 and the shadcn theme live in `src/tailwind.css`, which the root route
+  loads before `src/styles.scss`. Keep CSS imports at the top, and use oklch for
+  theme colors. Load remote fonts through document stylesheet links.
 - Use Sass modules such as `sass:string` and `string.unquote`, avoiding deprecated
   global built-ins.
 - Read the comments in `vite.config.ts` before changing build configuration.
@@ -124,7 +129,7 @@ Run commands from `fe-sowon-list/`:
 
 ```sh
 npm run dev
-npx tsc --noEmit
+npm run typecheck
 npm run lint
 npm test
 npm run build

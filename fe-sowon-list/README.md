@@ -18,7 +18,7 @@ npm run dev
 ```sh
 npm run build
 npm test
-npx tsc --noEmit
+npm run typecheck
 ```
 
 Run the app through its Vite/TanStack runtime (normally on port 5173); it is not
@@ -34,8 +34,11 @@ provider IDs supplied by the backend. The app can show a cached copy of the
 last successful catalog response while refreshing or if the request fails.
 Wishlist data still uses the browser's `sowon-wishlist` localStorage key.
 
-App styling is in `src/styles/sowon.scss`; shared component styles and theme
-tokens are in `src/styles.css`. The original `../template` folder is unchanged.
+Shared app styles are in `src/styles.scss`. Keep custom styles in an SCSS
+partial beside their component group or feature page, and load each partial
+once with `@use` in `src/styles.scss`. Components styled only with utilities
+don't need a partial. Tailwind and the shadcn theme stay in `src/tailwind.css`,
+which loads before the app stylesheet.
 
 ## Frontend organization
 
