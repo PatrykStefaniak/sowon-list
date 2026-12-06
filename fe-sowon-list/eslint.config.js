@@ -45,11 +45,6 @@ export default tseslint.config(
               importNames: ["ElementRef", "forwardRef", "FormEvent", "FormEventHandler"],
               message: "Use ComponentRef, ref props, and SubmitEvent/SubmitEventHandler instead.",
             },
-            {
-              name: "server-only",
-              message:
-                "TanStack Start does not use the Next.js `server-only` package. Rename the module to `*.server.ts` or mark it with `@tanstack/react-start/server-only`.",
-            },
           ],
         },
       ],

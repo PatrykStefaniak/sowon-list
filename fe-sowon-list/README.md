@@ -3,7 +3,7 @@
 Sowon List provides title-based deal search, price and discount filters, and a
 localStorage wishlist with target prices and discounts.
 
-This app uses React, TypeScript, TanStack Start, React Query, shadcn components,
+This app uses React, TypeScript, TanStack Router, React Query, shadcn components,
 and SCSS. Tailwind supplies the utility styles used by the shadcn components.
 
 ## Run locally
@@ -21,21 +21,29 @@ npm test
 npm run typecheck
 ```
 
-Run the app through its Vite/TanStack runtime (normally on port 5173); it is not
-a static Vite SPA.
-The store catalog comes from the Spring backend's `GET /api/stores`. Start the
-backend and its PostgreSQL database for local catalog access. The frontend server
-defaults to `http://localhost:8080` in development. Set the server-side
-`SOWON_BACKEND_ORIGIN` environment variable for production, preview, or a
-different development backend address.
+Vite runs on port 5173 by default and forwards `/api/*` requests to
+`http://localhost:8080`. Run Spring and its PostgreSQL database to use the API.
+Set `SOWON_BACKEND_ORIGIN` to point Vite at a different backend in development
+or production preview (`npm run preview`).
 
+The browser calls Spring's `GET /api/stores` and `GET /api/deals/search`.
 The catalog displays regional stores above US-only stores. Both groups are
-selectable, but the current deal search only supports US-only stores. A
-regional-only selection does not run a search. Search URLs use catalog IDs
-such as `cheapshark:1`; deal search and saved deal links still use CheapShark.
+selectable, but the backend currently only returns US deals. Search URLs use
+catalog IDs such as `cheapshark:1`; old numeric IDs still work. Saved deal links
+still redirect through CheapShark.
 The app can show a cached copy of both groups while refreshing or if the
 request fails.
 Wishlist data still uses the browser's `sowon-wishlist` localStorage key.
+
+## Production hosting
+
+`npm run build` writes a static frontend to `dist/`. Serve that directory and
+forward `/api/*` to Spring from the same public origin, preserving the path and
+query string. Route API requests before any frontend fallback to `index.html`.
+The Vite proxy is for local development and preview; no frontend server is
+required in production.
+
+## Styling
 
 Shared app styles are in `src/styles.scss`. Keep custom styles in an SCSS
 partial beside their component group or feature page, and load each partial
@@ -46,7 +54,7 @@ which loads before the app stylesheet.
 ## Frontend organization
 
 `src/routes/index.tsx` registers the home page. The store catalog calls
-`useStores` to load the catalog into Redux after hydration. The deal search
+`useStores` to load the catalog into Redux after mount. The deal search
 query lives in `src/features/wishlist`. Reusable UI primitives live in
 `components/common`; shadcn's UI
 alias points there as well.

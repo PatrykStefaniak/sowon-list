@@ -1,5 +1,5 @@
 import { Checkbox } from "@/components/common/checkbox";
-import type { Deal } from "@/lib/deals.functions";
+import type { Deal } from "@/lib/deals-api";
 type DealRowProps = {
   deal: Deal;
   selected: boolean;

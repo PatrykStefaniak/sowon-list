@@ -22,15 +22,6 @@ export type CatalogSnapshot = z.infer<typeof catalogSnapshotSchema>;
 export const toCatalogStoreId = (id: string) =>
   /^\d+$/.test(id) ? `${cheapSharkPrefix}${id}` : id;
 
-export const getCheapSharkStoreId = (
-  id: string,
-  usOnlyStores: CatalogSnapshot["usOnlyStores"] = [],
-) => {
-  if (/^\d+$/.test(id)) return id; // Older links already contain the provider ID.
-  if (usOnlyStores.some((store) => store.id === id)) return id.slice(cheapSharkPrefix.length);
-  return undefined;
-};
-
 const cacheKey = "sowon-store-catalog-v2";
 
 export const loadCachedStores = (): CatalogSnapshot | undefined => {

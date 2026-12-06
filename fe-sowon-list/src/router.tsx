@@ -4,7 +4,6 @@ import { routeTree } from "./routeTree.gen";
 import { createAppStore } from "./stores/store";
 
 export const getRouter = () => {
-  // One client per request: a module-level QueryClient leaks cached data between SSR requests.
   const queryClient = new QueryClient();
   const store = createAppStore();
 
@@ -18,3 +17,9 @@ export const getRouter = () => {
 
   return router;
 };
+
+declare module "@tanstack/react-router" {
+  interface Register {
+    router: ReturnType<typeof getRouter>;
+  }
+}

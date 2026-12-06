@@ -6,32 +6,30 @@ the task explicitly requires work in the sibling backend project.
 ## Project and runtime
 
 - Sowon List is a single-page game deal search and wishlist application.
-- The stack is React 19, TypeScript, TanStack Start and Router, TanStack Query,
+- The stack is React 19, TypeScript, TanStack Router, TanStack Query,
   Vite, Radix/shadcn components, Tailwind CSS v4, and SCSS.
-- The single-page product uses TanStack Start SSR and server functions. Preserve
-  that runtime unless explicitly asked to change it; do not convert it to a
-  static Vite SPA as part of routine frontend work.
-- The store catalog comes from the Spring backend through
-  `src/lib/stores.functions.ts`; `useStores` loads it into Redux. Deal search
-  still calls CheapShark through `src/lib/deals.functions.ts`. Preserve server-side
-  validation and the descriptive User-Agent. Live searches require network access.
+- The frontend is a static Vite app. Use npm and keep `package-lock.json` in sync.
+- Fetch the Spring backend through same-origin `/api/*` requests. The store
+  catalog is loaded into Redux; TanStack Query manages deal search. Leave
+  external API integrations to the backend.
 
 ## Where code belongs
 
-| Location | Responsibility |
-| --- | --- |
-| `src/routes/index.tsx` | Register `/` and connect the page component. |
-| `src/routes/__root.tsx` | Document shell, metadata, stylesheet links, query provider, route boundaries. |
-| `src/features/wishlist/wishlist-page.tsx` | Compose the page and coordinate shared search, selection, and wishlist state. |
-| `src/features/wishlist/wishlist-queries.ts` | Deal search hook. |
-| `src/components/common/` | Reusable UI primitives and controls. |
-| `src/components/layout/` | Header and application error/not-found views. |
-| `src/components/search/` | Search form, store selection, and filters. |
-| `src/components/results/` | Results panel and deal rows. |
-| `src/components/wishlist/` | Wishlist panel, items, and target inputs. |
-| `src/hooks/` | Shared hooks. |
-| `src/lib/` | Utilities, wishlist persistence and rules, server functions, error reporting. |
-| `src/test/` | Vitest tests and jsdom setup. |
+| Location                                    | Responsibility                                                                |
+| ------------------------------------------- | ----------------------------------------------------------------------------- |
+| `src/routes/index.tsx`                      | Register `/` and connect the page component.                                  |
+| `index.html`, `src/main.tsx`                | Document metadata, global styles, and browser entry point.                    |
+| `src/routes/__root.tsx`                     | Query and Redux providers, route boundaries.                                  |
+| `src/features/wishlist/wishlist-page.tsx`   | Compose the page and coordinate shared search, selection, and wishlist state. |
+| `src/features/wishlist/wishlist-queries.ts` | Deal search hook.                                                             |
+| `src/components/common/`                    | Reusable UI primitives and controls.                                          |
+| `src/components/layout/`                    | Header and application error/not-found views.                                 |
+| `src/components/search/`                    | Search form, store selection, and filters.                                    |
+| `src/components/results/`                   | Results panel and deal rows.                                                  |
+| `src/components/wishlist/`                  | Wishlist panel, items, and target inputs.                                     |
+| `src/hooks/`                                | Shared hooks.                                                                 |
+| `src/lib/`                                  | Utilities, wishlist persistence and rules, API clients and schemas.           |
+| `src/test/`                                 | Vitest tests and jsdom setup.                                                 |
 
 Organize components by the part of the page they serve. Place reusable controls
 in `common/`; avoid redundant `home/` or `common/ui/` layers. Keep routing files
@@ -71,9 +69,6 @@ resolves to `@/components/common`; keep it aligned with component locations.
   `forwardRef` wrappers in owned components.
 - Use `SubmitEvent`/`SubmitEventHandler` for form submissions rather than the
   deprecated `FormEvent`/`FormEventHandler` types.
-- Use the APIs supported by the installed versions: server function
-  `.validator(...)` for server function input validation rather than
-  `.inputValidator(...)`.
 - Check installed declarations and official migration guidance when replacing
   deprecated APIs. Avoid unrelated dependency upgrades during a refactor.
 
@@ -84,20 +79,15 @@ resolves to `@/components/common`; keep it aligned with component locations.
   regression, report it in the handoff instead of adding a message to the app.
 - Keep query definitions and query keys shared between preloading and rendering
   when using a route preload. Deal search uses `skipToken` until a search is submitted.
-- Create the QueryClient inside `getRouter()` for each request. A module-level
-  client would share cached data across SSR requests.
-- Keep browser-only storage access out of server rendering. Preserve the
-  `sowon-wishlist` localStorage key and saved item compatibility unless a task
+- Keep the QueryClient and Redux store scoped to the router instance.
+- Preserve the `sowon-wishlist` localStorage key and saved item compatibility unless a task
   explicitly includes a migration.
 - Preserve wishlist deduplication by deal ID. A target is hit only when every
   configured target is met; no configured targets means no target alert.
 - Preserve the difference between editable search input and submitted queries,
   client-side price/discount filters, and selection of visible deals for adding
   to the wishlist unless asked to change behavior.
-- Keep the root `<Outlet />`, query provider, `<HeadContent />`, and `<Scripts />`.
-- Preserve the SSR error wrapper in `src/server.ts`, error reporting, and the
-  error/CSRF middleware in `src/start.ts`. Append required middleware rather than
-  replacing the existing arrays.
+- Keep the root `<Outlet />`, query and Redux providers, and route error boundaries.
 - Follow `src/routes/README.md` for file-based routing. Do not put ordinary
   components under `src/routes/` or introduce Next.js/Remix routing conventions.
 - Never hand-edit `src/routeTree.gen.ts`; it is generated by TanStack Router.
@@ -112,19 +102,13 @@ resolves to `@/components/common`; keep it aligned with component locations.
   `src/styles.scss`, not in individual TSX files.
 - Preserve existing class names, responsive behavior, accessibility labels, and
   reduced-motion behavior during structural refactors.
-- Tailwind v4 and the shadcn theme live in `src/tailwind.css`, which the root route
+- Tailwind v4 and the shadcn theme live in `src/tailwind.css`, which the entry point
   loads before `src/styles.scss`. Keep CSS imports at the top, and use oklch for
   theme colors. Load remote fonts through document stylesheet links.
 - Use Sass modules such as `sass:string` and `string.unquote`, avoiding deprecated
   global built-ins.
-- Read the comments in `vite.config.ts` before changing build configuration.
-  `@lovable.dev/vite-tanstack-config` already supplies React, TanStack, Tailwind,
-  tsconfig path resolution, and Nitro plugins; do not register them twice.
-- Preserve the custom server entry and Worker-compatible bundling. Do not add
-  `ssr.external`/`resolve.external` or response/asset compression; hosting handles
-  compression at the edge.
-- Do not manually edit generated `.output/`, `.wrangler/`, or dependency files
-  under `node_modules/`.
+- Keep the TanStack Router plugin ahead of the React plugin in Vite.
+- Do not manually edit generated `dist/` or dependency files under `node_modules/`.
 
 ## Verification
 
@@ -138,8 +122,8 @@ npm test
 npm run build
 ```
 
-Use the development server when exercising the app; server functions need the
-TanStack runtime. `npm run preview` previews a production build.
+Use Vite development or preview for local requests to the Spring API.
+Production hosting serves `dist/` and forwards `/api/*` to Spring on the same origin.
 
 For code changes, run checks appropriate to the change. Structural refactors
 should pass type checking, lint, tests, and a production build. Format touched

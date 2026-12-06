@@ -12,14 +12,20 @@ import { Provider } from "react-redux";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { validateHomeSearch } from "@/features/wishlist/home-search";
 import { WishlistPage } from "@/features/wishlist/wishlist-page";
-import { searchDeals, type Deal } from "@/lib/deals.functions";
-import { getStores } from "@/lib/stores.functions";
+import type { Deal } from "@/lib/deals-api";
 import type { CatalogSnapshot } from "@/lib/store-catalog";
 import { createAppStore } from "@/stores/store";
 
-vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
-vi.mock("@/lib/deals.functions", () => ({ searchDeals: vi.fn() }));
-vi.mock("@/lib/stores.functions", () => ({ getStores: vi.fn() }));
+const getStores = vi.fn<() => Promise<Response>>();
+const searchDeals = vi.fn<(url: URL) => Promise<Response>>();
+
+const expectSearch = (title: string, storeIds: string[]) => {
+  const url = searchDeals.mock.lastCall?.[0];
+  expect(url?.searchParams.get("title")).toBe(title);
+  expect(url?.searchParams.get("region")).toBe("US");
+  expect(url?.searchParams.getAll("storeIds")).toEqual(storeIds);
+  expect(url?.searchParams.has("maxPrice")).toBe(false);
+};
 
 const stores: CatalogSnapshot = {
   regionalStores: [
@@ -45,6 +51,9 @@ const deals: Deal[] = [
     gameID: "1",
     title: "First game",
     storeID: "1",
+    storeId: "cheapshark:1",
+    region: "US",
+    currency: "USD",
     salePrice: 10,
     normalPrice: 20,
     savings: 50,
@@ -56,6 +65,9 @@ const deals: Deal[] = [
     gameID: "2",
     title: "Second game",
     storeID: "7",
+    storeId: "cheapshark:7",
+    region: "US",
+    currency: "USD",
     salePrice: 30,
     normalPrice: 40,
     savings: 25,
@@ -63,6 +75,12 @@ const deals: Deal[] = [
     rating: null,
   },
 ];
+
+const storeResponse = ({ usCatalogStatus, ...catalog }: CatalogSnapshot) =>
+  Response.json(catalog, {
+    headers: usCatalogStatus ? { "CheapShark-Catalog-Status": usCatalogStatus } : {},
+  });
+
 let client: QueryClient;
 const renderPage = async (location = "/") => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -93,14 +111,28 @@ const renderPage = async (location = "/") => {
 };
 beforeEach(() => {
   localStorage.clear();
-  vi.mocked(getStores).mockReset();
-  vi.mocked(getStores).mockResolvedValue(stores);
-  vi.mocked(searchDeals).mockReset();
-  vi.mocked(searchDeals).mockResolvedValue({ deals });
+  getStores.mockReset().mockImplementation(async () => storeResponse(stores));
+  searchDeals.mockReset().mockImplementation(async () =>
+    Response.json({
+      deals,
+      unsearchedStores: [],
+    }),
+  );
+  vi.stubGlobal("fetch", async (path: string, options?: RequestInit) => {
+    if (path === "/api/stores") return getStores();
+    if (path.startsWith("/api/deals/search?")) {
+      // StrictMode can cancel a query before it reaches the server.
+      await Promise.resolve();
+      options?.signal?.throwIfAborted();
+      return searchDeals(new URL(path, "http://localhost"));
+    }
+    throw new Error(`Unexpected request: ${path}`);
+  });
 });
 afterEach(() => {
   cleanup();
   client?.clear();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -136,7 +168,7 @@ describe("Page sections", () => {
     expect(screen.queryByText("First game")).not.toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole("slider"), { key: "Home" });
     await screen.findByText("First game");
-    expect(searchDeals).toHaveBeenCalledWith({ data: { title: "game", storeIDs: ["1"] } });
+    expectSearch("game", ["cheapshark:1"]);
     fireEvent.change(screen.getByRole("spinbutton", { name: /max price/ }), {
       target: { value: "15" },
     });
@@ -168,9 +200,9 @@ describe("Page sections", () => {
     expect(screen.getByRole("checkbox", { name: "Select First game" })).toBeEnabled();
   });
 
-  it("keeps the wishlist usable and waits for the catalog before applying US store filters", async () => {
-    let finishCatalogRequest: (value: typeof stores) => void = () => {};
-    vi.mocked(getStores).mockReturnValueOnce(
+  it("uses a shared URL's store filter and keeps the wishlist usable before the catalog loads", async () => {
+    let finishCatalogRequest: (value: Response) => void = () => {};
+    getStores.mockReturnValueOnce(
       new Promise((resolve) => {
         finishCatalogRequest = resolve;
       }),
@@ -180,34 +212,30 @@ describe("Page sections", () => {
 
     expect(screen.getByRole("status")).toHaveTextContent("Loading stores");
     expect(screen.queryByRole("list", { name: "US-only stores" })).not.toBeInTheDocument();
-    expect(searchDeals).not.toHaveBeenCalled();
+    await waitFor(() => expectSearch("game", ["cheapshark:1"]));
     const wishlist = screen.getByRole("complementary");
     expect(within(wishlist).getByText("First game")).toBeInTheDocument();
     fireEvent.click(within(wishlist).getByRole("button", { name: "Remove First game" }));
     expect(within(wishlist).queryByText("First game")).not.toBeInTheDocument();
 
-    await act(async () => finishCatalogRequest(stores));
+    await act(async () => finishCatalogRequest(storeResponse(stores)));
     const usStores = screen.getByRole("list", { name: "US-only stores" });
     expect(
       within(usStores).getByRole("button", { name: "Steam", pressed: true }),
     ).toBeInTheDocument();
-    await waitFor(() =>
-      expect(searchDeals).toHaveBeenLastCalledWith({ data: { title: "game", storeIDs: ["1"] } }),
-    );
+    expect(searchDeals).toHaveBeenCalledTimes(1);
     expect(getStores).toHaveBeenCalledTimes(1);
   });
 
   it("shows a first-load error without inventing stores and allows an unfiltered search", async () => {
     localStorage.setItem("sowon-store-catalog", JSON.stringify(stores.regionalStores));
-    vi.mocked(getStores).mockRejectedValueOnce(new Error("Backend unavailable"));
+    getStores.mockResolvedValueOnce(new Response(null, { status: 503 }));
     await renderPage("/?q=game");
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the store catalog.");
     expect(screen.queryByRole("list", { name: "Regional stores" })).not.toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "US-only stores" })).not.toBeInTheDocument();
-    await waitFor(() =>
-      expect(searchDeals).toHaveBeenLastCalledWith({ data: { title: "game", storeIDs: [] } }),
-    );
+    await waitFor(() => expectSearch("game", []));
     fireEvent.click(screen.getByRole("button", { name: "Retry loading stores" }));
     await screen.findByRole("list", { name: "US-only stores" });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -219,8 +247,10 @@ describe("Page sections", () => {
     cleanup();
     client.clear();
 
-    vi.mocked(getStores).mockRejectedValueOnce(new Error("Backend unavailable"));
-    vi.mocked(getStores).mockResolvedValueOnce({ ...stores, regionalStores: [], usOnlyStores: [] });
+    getStores.mockRejectedValueOnce(new Error("Backend unavailable"));
+    getStores.mockResolvedValueOnce(
+      storeResponse({ ...stores, regionalStores: [], usOnlyStores: [] }),
+    );
     await renderPage();
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -237,9 +267,7 @@ describe("Page sections", () => {
       target: { value: "game" },
     });
     fireEvent.click(screen.getByRole("button", { name: /run search/i }));
-    await waitFor(() =>
-      expect(searchDeals).toHaveBeenLastCalledWith({ data: { title: "game", storeIDs: ["125"] } }),
-    );
+    await waitFor(() => expectSearch("game", ["cheapshark:125"]));
 
     fireEvent.click(screen.getByRole("button", { name: "Retry loading stores" }));
     expect(await screen.findByText("No US-only stores in the catalog.")).toBeInTheDocument();
@@ -248,17 +276,17 @@ describe("Page sections", () => {
     expect(getStores).toHaveBeenCalledTimes(3);
     fireEvent.click(screen.getByRole("button", { name: "Clear store filters" }));
     fireEvent.click(screen.getByRole("button", { name: /run search/i }));
-    await waitFor(() =>
-      expect(searchDeals).toHaveBeenLastCalledWith({ data: { title: "game", storeIDs: [] } }),
-    );
+    await waitFor(() => expectSearch("game", []));
   });
 
   it("keeps regional stores visible when US-only stores are unavailable and can retry", async () => {
-    vi.mocked(getStores).mockResolvedValueOnce({
-      ...stores,
-      usOnlyStores: [],
-      usCatalogStatus: "unavailable",
-    });
+    getStores.mockResolvedValueOnce(
+      storeResponse({
+        ...stores,
+        usOnlyStores: [],
+        usCatalogStatus: "unavailable",
+      }),
+    );
     await renderPage();
     expect(await screen.findByText("No US-only stores in the catalog.")).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Regional stores" })).toBeInTheDocument();
@@ -269,7 +297,7 @@ describe("Page sections", () => {
     expect(getStores).toHaveBeenCalledTimes(2);
   });
 
-  it("submits regional picks without searching other stores and searches only the US picks when mixed", async () => {
+  it("sends regional and US picks to the backend without adding a notice for unsearched stores", async () => {
     const router = await renderPage("/?q=game");
     await screen.findByText("First game");
     const regionalStores = within(screen.getByRole("list", { name: "Regional stores" }));
@@ -277,6 +305,8 @@ describe("Page sections", () => {
     const regionalSteam = regionalStores.getByRole("button", { name: "Steam", pressed: false });
     const usSteam = usStores.getByRole("button", { name: "Steam", pressed: false });
     const runSearch = screen.getByRole("button", { name: /Run search/ });
+    const unsearchedStores = [{ storeId: "steam", reason: "search_not_implemented" }];
+    searchDeals.mockResolvedValueOnce(Response.json({ deals: [], unsearchedStores }));
 
     fireEvent.click(regionalSteam);
     expect(regionalSteam).toHaveAttribute("aria-pressed", "true");
@@ -288,24 +318,29 @@ describe("Page sections", () => {
       expect(router.state.location.search.stores).toEqual(["steam"]);
       expect(screen.queryByText("First game")).not.toBeInTheDocument();
     });
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
-    expect(searchDeals).toHaveBeenCalledTimes(1);
+    await waitFor(() => expectSearch("game", ["steam"]));
+    await waitFor(() => expect(screen.queryByText(/scanning stores/)).not.toBeInTheDocument());
+    expect(screen.queryByText(/no matches/)).not.toBeInTheDocument();
 
+    searchDeals.mockResolvedValueOnce(Response.json({ deals, unsearchedStores }));
     fireEvent.click(usSteam);
     expect(usSteam).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(runSearch);
     await screen.findByText("First game");
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(router.state.location.search.stores).toEqual(["cheapshark:1", "steam"]);
-    expect(searchDeals).toHaveBeenLastCalledWith({ data: { title: "game", storeIDs: ["1"] } });
+    expectSearch("game", ["cheapshark:1", "steam"]);
   });
 
   it("does not silently broaden a search when a saved filter names an unknown store", async () => {
+    searchDeals.mockResolvedValueOnce(new Response(null, { status: 400 }));
     await renderPage("/?q=game&stores=%5B%22removed-store%22%5D");
 
     await screen.findByRole("list", { name: "US-only stores" });
     expect(screen.getByRole("button", { name: "Clear store filters" })).toBeEnabled();
-    expect(searchDeals).not.toHaveBeenCalled();
+    await screen.findByText(/Store search is unavailable/);
+    expectSearch("game", ["removed-store"]);
+    expect(searchDeals).toHaveBeenCalledTimes(1);
   });
 
   it("restores the saved wishlist and shows search errors and empty results", async () => {
@@ -313,9 +348,9 @@ describe("Page sections", () => {
       "sowon-wishlist",
       JSON.stringify([{ ...deals[0], price: 10, targetPrice: 10 }]),
     );
-    vi.mocked(searchDeals)
-      .mockResolvedValueOnce({ deals: [], error: "Store search is unavailable right now." })
-      .mockResolvedValueOnce({ deals: [] });
+    searchDeals
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ deals: [], unsearchedStores: [] }));
     await renderPage();
     expect(within(screen.getByRole("complementary")).getByText("First game")).toBeInTheDocument();
     fireEvent.change(screen.getByRole("textbox", { name: "Game title" }), {
@@ -340,7 +375,7 @@ describe("Page sections", () => {
     expect(price).toHaveValue(15);
     expect(screen.getByRole("slider")).toHaveAttribute("aria-valuenow", "30");
     expect(usStores.getByRole("button", { name: "Steam", pressed: true })).toBeInTheDocument();
-    expect(searchDeals).toHaveBeenLastCalledWith({ data: { title: "old game", storeIDs: ["1"] } });
+    expectSearch("old game", ["cheapshark:1"]);
     expect(screen.queryByText("Second game")).not.toBeInTheDocument();
 
     fireEvent.change(title, { target: { value: "new game" } });
@@ -362,9 +397,7 @@ describe("Page sections", () => {
       stores: ["cheapshark:1", "cheapshark:7"],
       minDiscount: 30,
     });
-    expect(searchDeals).toHaveBeenLastCalledWith({
-      data: { title: "new game", storeIDs: ["1", "7"] },
-    });
+    expectSearch("new game", ["cheapshark:1", "cheapshark:7"]);
     expect(screen.getByRole("button", { name: /add to wishlist/i })).toBeDisabled();
 
     fireEvent.click(usStores.getByRole("button", { name: "Epic Games", pressed: false }));
@@ -408,7 +441,7 @@ describe("Page sections", () => {
     await renderPage("/?q=game&stores=not-an-array&maxPrice=-5&minDiscount=100");
 
     await screen.findByText("First game");
-    expect(searchDeals).toHaveBeenCalledWith({ data: { title: "game", storeIDs: [] } });
+    expectSearch("game", []);
     expect(screen.getByRole("spinbutton", { name: /max price/ })).toHaveValue(null);
     expect(screen.getByRole("slider")).toHaveAttribute("aria-valuenow", "0");
     expect(localStorage.getItem("sowon-wishlist")).toBe('{"unexpected":true}');

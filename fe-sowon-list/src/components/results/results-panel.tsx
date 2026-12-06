@@ -7,6 +7,7 @@ import { useDealSearch } from "@/features/wishlist/wishlist-queries";
 import { wishlistSlice } from "@/stores/wishlist-slice";
 import { useAppDispatch, useAppSelector } from "@/stores/use-app-store";
 import { passesFilters } from "@/lib/wishlist";
+import { toCatalogStoreId } from "@/lib/store-catalog";
 import { DealRow } from "./deal-row";
 
 export const ResultsPanel = () => {
@@ -22,13 +23,14 @@ export const ResultsPanel = () => {
 
   const selected = new Set(selectedIds);
   const results = useDealSearch(q, stores);
-  const deals = results.data?.deals;
+  const unsearchedStores = new Set(results.data?.unsearchedStores.map(({ storeId }) => storeId));
+  const allStoresUnsearched =
+    stores.length > 0 && stores.every((id) => unsearchedStores.has(toCatalogStoreId(id)));
+  const deals = allStoresUnsearched ? undefined : results.data?.deals;
   const filtered = (deals ?? []).filter((deal) => passesFilters(deal, maxPrice, minDiscount));
   const eligible = filtered.filter(
     (deal) => selected.has(deal.dealID) && !inWishlist.has(deal.dealID),
   );
-  const error =
-    results.data?.error ?? (results.isError ? "Store search is unavailable right now." : undefined);
 
   const addSelected = () => {
     dispatch(
@@ -64,8 +66,8 @@ export const ResultsPanel = () => {
 
       {q === undefined && <p className="muted">&gt; awaiting input_</p>}
       {results.isFetching && <p className="muted blink">&gt; scanning stores...</p>}
-      {error && <p className="error">&gt; {error}</p>}
-      {results.isSuccess && !results.isFetching && filtered.length === 0 && !error && (
+      {results.isError && <p className="error">&gt; Store search is unavailable right now.</p>}
+      {results.isSuccess && !results.isFetching && deals !== undefined && filtered.length === 0 && (
         <p className="muted">&gt; no matches. loosen your filters.</p>
       )}
 
