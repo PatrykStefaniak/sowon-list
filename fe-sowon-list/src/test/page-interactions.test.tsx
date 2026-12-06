@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { StrictMode } from "react";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -11,12 +12,24 @@ import { Provider } from "react-redux";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { validateHomeSearch } from "@/features/wishlist/home-search";
 import { WishlistPage } from "@/features/wishlist/wishlist-page";
-import { storesQuery } from "@/features/wishlist/wishlist-queries";
 import { searchDeals, type Deal } from "@/lib/deals.functions";
+import { getStores } from "@/lib/stores.functions";
 import { createAppStore } from "@/stores/store";
 
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
-vi.mock("@/lib/deals.functions", () => ({ getStores: vi.fn(), searchDeals: vi.fn() }));
+vi.mock("@/lib/deals.functions", () => ({ searchDeals: vi.fn() }));
+vi.mock("@/lib/stores.functions", () => ({ getStores: vi.fn() }));
+
+const stores = [
+  {
+    id: "epic-games",
+    name: "Epic Games",
+    baseUrl: "https://store.epicgames.com",
+    cheapSharkId: "125",
+  },
+  { id: "gog", name: "GOG", baseUrl: "https://www.gog.com", cheapSharkId: "7" },
+  { id: "steam", name: "Steam", baseUrl: "https://store.steampowered.com", cheapSharkId: "1" },
+];
 
 const deals: Deal[] = [
   {
@@ -45,10 +58,6 @@ const deals: Deal[] = [
 let client: QueryClient;
 const renderPage = async (location = "/") => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(storesQuery.queryKey, [
-    { id: "1", name: "Steam", icon: "/steam.png" },
-    { id: "7", name: "GOG", icon: "/gog.png" },
-  ]);
   const root = createRootRoute();
   const home = createRoute({
     getParentRoute: () => root,
@@ -61,17 +70,23 @@ const renderPage = async (location = "/") => {
     history: createMemoryHistory({ initialEntries: [location] }),
   });
   await router.load();
-  render(
-    <Provider store={createAppStore()}>
-      <QueryClientProvider client={client}>
-        <RouterProvider router={router} />
-      </QueryClientProvider>
-    </Provider>,
-  );
+  await act(async () => {
+    render(
+      <StrictMode>
+        <Provider store={createAppStore()}>
+          <QueryClientProvider client={client}>
+            <RouterProvider router={router} />
+          </QueryClientProvider>
+        </Provider>
+      </StrictMode>,
+    );
+  });
   return router;
 };
 beforeEach(() => {
   localStorage.clear();
+  vi.mocked(getStores).mockReset();
+  vi.mocked(getStores).mockResolvedValue(stores);
   vi.mocked(searchDeals).mockReset();
   vi.mocked(searchDeals).mockResolvedValue({ deals });
 });
@@ -84,12 +99,23 @@ afterEach(() => {
 describe("Page sections", () => {
   it("searches selected stores, filters results, and persists wishlist target edits and removal", async () => {
     await renderPage();
+    const catalog = await screen.findByRole("list", { name: "Store catalog" });
+    expect(
+      within(catalog)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Epic Games", "GOG", "Steam"]);
+    expect(getStores).toHaveBeenCalledTimes(1);
     const runSearch = screen.getByRole("button", { name: /Run search/ });
     expect(runSearch).toBeDisabled();
     fireEvent.change(screen.getByRole("textbox", { name: "Game title" }), {
       target: { value: "  game  " },
     });
-    fireEvent.click(screen.getByRole("button", { name: "GOG" }));
+    const steam = within(catalog).getByRole("button", { name: "Steam" });
+    expect(steam).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(steam);
+    expect(steam).toHaveAttribute("aria-pressed", "true");
+    expect(searchDeals).not.toHaveBeenCalled();
     fireEvent.click(runSearch);
     await screen.findByText("First game");
     fireEvent.keyDown(screen.getByRole("slider"), { key: "End" });
@@ -97,7 +123,7 @@ describe("Page sections", () => {
     expect(screen.queryByText("First game")).not.toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole("slider"), { key: "Home" });
     await screen.findByText("First game");
-    expect(searchDeals).toHaveBeenCalledWith({ data: { title: "game", storeIDs: ["1", "25"] } });
+    expect(searchDeals).toHaveBeenCalledWith({ data: { title: "game", storeIDs: ["1"] } });
     fireEvent.change(screen.getByRole("spinbutton", { name: /max price/ }), {
       target: { value: "15" },
     });
@@ -129,6 +155,101 @@ describe("Page sections", () => {
     expect(screen.getByRole("checkbox", { name: "Select First game" })).toBeEnabled();
   });
 
+  it("keeps the wishlist usable and waits for the catalog before applying slug filters", async () => {
+    let finishCatalogRequest: (value: typeof stores) => void = () => {};
+    vi.mocked(getStores).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishCatalogRequest = resolve;
+      }),
+    );
+    localStorage.setItem("sowon-wishlist", JSON.stringify([{ ...deals[0], price: 10 }]));
+    await renderPage("/?q=game&stores=%5B%22steam%22%5D");
+
+    expect(screen.getByRole("status")).toHaveTextContent("Loading stores");
+    expect(screen.queryByRole("list", { name: "Store catalog" })).not.toBeInTheDocument();
+    expect(searchDeals).not.toHaveBeenCalled();
+    const wishlist = screen.getByRole("complementary");
+    expect(within(wishlist).getByText("First game")).toBeInTheDocument();
+    fireEvent.click(within(wishlist).getByRole("button", { name: "Remove First game" }));
+    expect(within(wishlist).queryByText("First game")).not.toBeInTheDocument();
+
+    await act(async () => finishCatalogRequest(stores));
+    expect(screen.getByRole("button", { name: "Steam" })).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() =>
+      expect(searchDeals).toHaveBeenLastCalledWith({ data: { title: "game", storeIDs: ["1"] } }),
+    );
+    expect(getStores).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a first-load error without inventing stores and allows an unfiltered search", async () => {
+    vi.mocked(getStores).mockRejectedValueOnce(new Error("Backend unavailable"));
+    await renderPage("/?q=game");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the store catalog.");
+    expect(screen.queryByRole("list", { name: "Store catalog" })).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(searchDeals).toHaveBeenLastCalledWith({ data: { title: "game", storeIDs: [] } }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Retry loading stores" }));
+    await screen.findByRole("list", { name: "Store catalog" });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("uses the last successful catalog during an outage and replaces it on retry", async () => {
+    await renderPage();
+    await screen.findByRole("list", { name: "Store catalog" });
+    cleanup();
+    client.clear();
+
+    vi.mocked(getStores).mockRejectedValueOnce(new Error("Backend unavailable"));
+    vi.mocked(getStores).mockResolvedValueOnce([]);
+    await renderPage();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Showing the last loaded store list.",
+    );
+    const epic = screen.getByRole("button", { name: "Epic Games" });
+    fireEvent.click(epic);
+    expect(epic).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(epic);
+    expect(epic).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(epic);
+    fireEvent.change(screen.getByRole("textbox", { name: "Game title" }), {
+      target: { value: "game" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /run search/i }));
+    await waitFor(() =>
+      expect(searchDeals).toHaveBeenLastCalledWith({ data: { title: "game", storeIDs: ["125"] } }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry loading stores" }));
+    expect(await screen.findByText("No stores in the catalog.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(getStores).toHaveBeenCalledTimes(3);
+    fireEvent.click(screen.getByRole("button", { name: "Clear store filters" }));
+    fireEvent.click(screen.getByRole("button", { name: /run search/i }));
+    await waitFor(() =>
+      expect(searchDeals).toHaveBeenLastCalledWith({ data: { title: "game", storeIDs: [] } }),
+    );
+  });
+
+  it("does not silently broaden a search when a new store has no CheapShark mapping", async () => {
+    vi.mocked(getStores).mockResolvedValue([
+      { id: "new-store", name: "New Store", baseUrl: "https://example.com" },
+    ]);
+    await renderPage();
+    const store = screen.getByRole("button", { name: "New Store" });
+    fireEvent.click(store);
+    expect(store).toHaveAttribute("aria-pressed", "true");
+    fireEvent.change(screen.getByRole("textbox", { name: "Game title" }), {
+      target: { value: "game" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /run search/i }));
+
+    await screen.findByText(/doesn't support all selected stores/);
+    expect(searchDeals).not.toHaveBeenCalled();
+  });
+
   it("restores the saved wishlist and shows search errors and empty results", async () => {
     localStorage.setItem(
       "sowon-wishlist",
@@ -152,18 +273,19 @@ describe("Page sections", () => {
   });
 
   it("restores shared filters and submitted inputs without fetching for draft or filter edits", async () => {
-    const router = await renderPage("/?q=old+game&stores=%5B%5D&maxPrice=15&minDiscount=30");
+    const router = await renderPage("/?q=old+game&stores=%5B%221%22%5D&maxPrice=15&minDiscount=30");
     const title = screen.getByRole("textbox", { name: "Game title" });
     const price = screen.getByRole("spinbutton", { name: /max price/ });
     await screen.findByText("First game");
     expect(title).toHaveValue("old game");
     expect(price).toHaveValue(15);
     expect(screen.getByRole("slider")).toHaveAttribute("aria-valuenow", "30");
-    expect(screen.getByRole("button", { name: "Steam" })).toHaveAttribute("aria-pressed", "false");
-    expect(searchDeals).toHaveBeenLastCalledWith({ data: { title: "old game", storeIDs: [] } });
+    expect(screen.getByRole("button", { name: "Steam" })).toHaveAttribute("aria-pressed", "true");
+    expect(searchDeals).toHaveBeenLastCalledWith({ data: { title: "old game", storeIDs: ["1"] } });
     expect(screen.queryByText("Second game")).not.toBeInTheDocument();
 
     fireEvent.change(title, { target: { value: "new game" } });
+    fireEvent.click(screen.getByRole("button", { name: "GOG" }));
     fireEvent.change(price, { target: { value: "0" } });
     await screen.findByText(/no matches/);
     expect(title).toHaveValue("new game");
@@ -178,8 +300,11 @@ describe("Page sections", () => {
     await waitFor(() => expect(searchDeals).toHaveBeenCalledTimes(2));
     expect(router.state.location.search).toMatchObject({
       q: "new game",
-      stores: [],
+      stores: ["gog", "steam"],
       minDiscount: 30,
+    });
+    expect(searchDeals).toHaveBeenLastCalledWith({
+      data: { title: "new game", storeIDs: ["7", "1"] },
     });
     expect(screen.getByRole("button", { name: /add to wishlist/i })).toBeDisabled();
 
@@ -187,6 +312,7 @@ describe("Page sections", () => {
     await waitFor(() => {
       expect(screen.getByRole("textbox", { name: "Game title" })).toHaveValue("old game");
     });
+    expect(screen.getByRole("button", { name: "GOG" })).toHaveAttribute("aria-pressed", "false");
     expect(router.state.location.search).toMatchObject({ q: "old game", minDiscount: 30 });
   });
 
@@ -217,9 +343,7 @@ describe("Page sections", () => {
     await renderPage("/?q=game&stores=not-an-array&maxPrice=-5&minDiscount=100");
 
     await screen.findByText("First game");
-    expect(searchDeals).toHaveBeenCalledWith({
-      data: { title: "game", storeIDs: ["1", "7", "25"] },
-    });
+    expect(searchDeals).toHaveBeenCalledWith({ data: { title: "game", storeIDs: [] } });
     expect(screen.getByRole("spinbutton", { name: /max price/ })).toHaveValue(null);
     expect(screen.getByRole("slider")).toHaveAttribute("aria-valuenow", "0");
     expect(localStorage.getItem("sowon-wishlist")).toBe('{"unexpected":true}');

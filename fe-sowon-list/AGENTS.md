@@ -11,18 +11,19 @@ the task explicitly requires work in the sibling backend project.
 - The single-page product uses TanStack Start SSR and server functions. Preserve
   that runtime unless explicitly asked to change it; do not convert it to a
   static Vite SPA as part of routine frontend work.
-- Store and deal data currently come from CheapShark through server functions
-  in `src/lib/deals.functions.ts`. Preserve server-side validation and the
-  descriptive User-Agent. Live searches require network access.
+- The store catalog comes from the Spring backend through
+  `src/lib/stores.functions.ts`; `useStores` loads it into Redux. Deal search
+  still calls CheapShark through `src/lib/deals.functions.ts`. Preserve server-side
+  validation and the descriptive User-Agent. Live searches require network access.
 
 ## Where code belongs
 
 | Location | Responsibility |
 | --- | --- |
-| `src/routes/index.tsx` | Register `/`, preload the store catalog, connect the page component. |
+| `src/routes/index.tsx` | Register `/` and connect the page component. |
 | `src/routes/__root.tsx` | Document shell, metadata, stylesheet links, query provider, route boundaries. |
 | `src/features/wishlist/wishlist-page.tsx` | Compose the page and coordinate shared search, selection, and wishlist state. |
-| `src/features/wishlist/wishlist-queries.ts` | Store query options, deal search hook, and search input type. |
+| `src/features/wishlist/wishlist-queries.ts` | Deal search hook. |
 | `src/components/common/` | Reusable UI primitives and controls. |
 | `src/components/layout/` | Header and application error/not-found views. |
 | `src/components/search/` | Search form, store selection, and filters. |
@@ -71,16 +72,15 @@ resolves to `@/components/common`; keep it aligned with component locations.
 - Use `SubmitEvent`/`SubmitEventHandler` for form submissions rather than the
   deprecated `FormEvent`/`FormEventHandler` types.
 - Use the APIs supported by the installed versions: server function
-  `.validator(...)`, and `queryClient.query({ ...options, staleTime: "static" })`
-  for the existing cache-or-fetch route preload. Do not reintroduce
-  `.inputValidator(...)` or `ensureQueryData(...)`.
+  `.validator(...)` for server function input validation rather than
+  `.inputValidator(...)`.
 - Check installed declarations and official migration guidance when replacing
   deprecated APIs. Avoid unrelated dependency upgrades during a refactor.
 
 ## Behavior and server boundaries
 
-- Keep query definitions and query keys shared between preloading and rendering.
-  The current search hook uses `skipToken` until a search is submitted.
+- Keep query definitions and query keys shared between preloading and rendering
+  when using a route preload. Deal search uses `skipToken` until a search is submitted.
 - Create the QueryClient inside `getRouter()` for each request. A module-level
   client would share cached data across SSR requests.
 - Keep browser-only storage access out of server rendering. Preserve the

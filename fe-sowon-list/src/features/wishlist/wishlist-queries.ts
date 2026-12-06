@@ -1,20 +1,30 @@
-import { queryOptions, skipToken, useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { getStores, searchDeals } from "@/lib/deals.functions";
+import { searchDeals } from "@/lib/deals.functions";
+import { useAppSelector } from "@/stores/use-app-store";
 
-export type DealSearchInput = { title: string; storeIDs: string[] };
-
-export const storesQuery = queryOptions({
-  queryKey: ["stores"],
-  queryFn: () => getStores(),
-  staleTime: 3_600_000,
-});
-
-export const useDealSearch = (input: DealSearchInput | null) => {
+export const useDealSearch = (title: string | undefined, stores: string[]) => {
   const search = useServerFn(searchDeals);
+  const { stores: catalog, status } = useAppSelector((state) => state.storeCatalog);
+  const storeIDs = stores.map((id) =>
+    /^\d+$/.test(id) ? id : catalog.find((store) => store.id === id)?.cheapSharkId,
+  );
+  const canSearch = storeIDs.every((id) => id != null);
 
-  return useQuery({
-    queryKey: ["deals", input && { ...input, storeIDs: [...input.storeIDs].sort() }],
-    queryFn: input === null ? skipToken : () => search({ data: input }),
+  const results = useQuery({
+    queryKey: ["deals", title, storeIDs],
+    queryFn:
+      title === undefined || !canSearch ? skipToken : () => search({ data: { title, storeIDs } }),
   });
+
+  let filterError: string | undefined;
+  if (title !== undefined && !canSearch) {
+    if (status === "succeeded") {
+      filterError = "Deal search doesn't support all selected stores yet.";
+    } else if (status === "failed") {
+      filterError = "Retry loading stores or clear the store filters to search.";
+    }
+  }
+
+  return { results, filterError };
 };

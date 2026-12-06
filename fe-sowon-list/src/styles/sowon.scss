@@ -158,6 +158,11 @@ body {
   }
 }
 
+.store-catalog {
+  gap: .5rem;
+  display: grid;
+}
+
 .stores {
   display: flex;
   flex-wrap: wrap;
@@ -166,7 +171,6 @@ body {
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
   padding: 0.3rem 0.65rem;
   border-radius: 999px;
   border: 1px solid $line;
@@ -174,23 +178,19 @@ body {
   color: $muted;
   font-size: 0.75rem;
   cursor: pointer;
-  transition: all 0.15s;
-  img {
-    border-radius: 3px;
-    filter: grayscale(1);
-  }
   &:hover {
     color: $text;
     border-color: $green-dim;
   }
-  &--on {
+  &:focus-visible {
+    outline: 2px solid $green;
+    outline-offset: 2px;
+  }
+  &[aria-pressed="true"] {
     color: $green;
     border-color: $green;
     background: oklch(0.86 0.25 145 / 0.1);
     @include glow(0.2);
-    img {
-      filter: none;
-    }
   }
 }
 

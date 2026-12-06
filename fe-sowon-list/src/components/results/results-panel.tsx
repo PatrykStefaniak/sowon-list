@@ -1,25 +1,21 @@
 import { useEffect, useMemo } from "react";
 import { Plus } from "lucide-react";
-import { useSuspenseQuery } from "@tanstack/react-query";
 import { Button } from "@/components/common/button";
-import { getSearchIdentity, getSearchStoreIds, homeRoute } from "@/features/wishlist/home-search";
+import { getSearchIdentity, homeRoute } from "@/features/wishlist/home-search";
 import { searchUiSlice } from "@/stores/search-ui-slice";
-import { storesQuery, useDealSearch } from "@/features/wishlist/wishlist-queries";
+import { useDealSearch } from "@/features/wishlist/wishlist-queries";
 import { wishlistSlice } from "@/stores/wishlist-slice";
 import { useAppDispatch, useAppSelector } from "@/stores/use-app-store";
 import { passesFilters } from "@/lib/wishlist";
 import { DealRow } from "./deal-row";
 
 export const ResultsPanel = () => {
-  const { q, stores, maxPrice, minDiscount } = homeRoute.useSearch();
-  const storeIds = getSearchStoreIds(stores);
-  const identity = getSearchIdentity(q, storeIds);
+  const { q, stores = [], maxPrice, minDiscount } = homeRoute.useSearch();
+  const identity = getSearchIdentity(q, stores);
   const dispatch = useAppDispatch();
   const selection = useAppSelector((state) => state.searchUi);
   const items = useAppSelector((state) => state.wishlist.items);
   const wishlistReady = useAppSelector((state) => state.wishlist.ready);
-  const { data: catalog } = useSuspenseQuery(storesQuery);
-  const storeById = useMemo(() => new Map(catalog.map((store) => [store.id, store])), [catalog]);
   const inWishlist = useMemo(() => new Set(items.map((item) => item.dealID)), [items]);
 
   useEffect(() => {
@@ -27,14 +23,16 @@ export const ResultsPanel = () => {
   }, [dispatch, identity]);
 
   const selected = new Set(selection.identity === identity ? selection.selectedIds : []);
-  const results = useDealSearch(q === undefined ? null : { title: q, storeIDs: storeIds });
+  const { results, filterError } = useDealSearch(q, stores);
   const deals = results.data?.deals;
   const filtered = (deals ?? []).filter((deal) => passesFilters(deal, maxPrice, minDiscount));
   const eligible = filtered.filter(
     (deal) => selected.has(deal.dealID) && !inWishlist.has(deal.dealID),
   );
   const error =
-    results.data?.error ?? (results.isError ? "Store search is unavailable right now." : undefined);
+    filterError ??
+    results.data?.error ??
+    (results.isError ? "Store search is unavailable right now." : undefined);
 
   const addSelected = () => {
     dispatch(
@@ -80,7 +78,6 @@ export const ResultsPanel = () => {
           <DealRow
             key={deal.dealID}
             deal={deal}
-            store={storeById.get(deal.storeID)}
             selected={selected.has(deal.dealID)}
             owned={inWishlist.has(deal.dealID)}
             onToggle={(id) => dispatch(searchUiSlice.actions.dealToggled({ identity, id }))}

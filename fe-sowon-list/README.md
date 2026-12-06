@@ -1,8 +1,7 @@
 # Sowon List frontend
 
-The UI from `../template` is copied here with its existing styling and behavior:
-game searches across stores, price and discount filters, and a localStorage wishlist
-with target prices and discounts. Project-specific integration is deferred.
+Sowon List provides title-based deal search, price and discount filters, and a
+localStorage wishlist with target prices and discounts.
 
 This app uses React, TypeScript, TanStack Start, React Query, shadcn components,
 and SCSS. Tailwind supplies the utility styles used by the shadcn components.
@@ -22,19 +21,28 @@ npm test
 npx tsc --noEmit
 ```
 
-The existing template uses TanStack Start server functions to call CheapShark
-with a descriptive User-Agent. Run the app through its Vite/TanStack runtime;
-it is not a static Vite SPA. Searches and the store list require internet access.
-Wishlist data uses the browser's `sowon-wishlist` localStorage key.
+Run the app through its Vite/TanStack runtime (normally on port 5173); it is not
+a static Vite SPA.
+The store catalog comes from the Spring backend's `GET /api/stores`. Start the
+backend and its PostgreSQL database for local catalog access. The frontend server
+defaults to `http://localhost:8080` in development. Set the server-side
+`SOWON_BACKEND_ORIGIN` environment variable for production, preview, or a
+different development backend address.
+
+Deal search and saved deal links still use CheapShark. Store filters use the
+provider IDs supplied by the backend. The app can show a cached copy of the
+last successful catalog response while refreshing or if the request fails.
+Wishlist data still uses the browser's `sowon-wishlist` localStorage key.
 
 App styling is in `src/styles/sowon.scss`; shared component styles and theme
 tokens are in `src/styles.css`. The original `../template` folder is unchanged.
 
 ## Frontend organization
 
-`src/routes/index.tsx` registers the home page and preloads the store catalog.
-`src/features/wishlist` owns the page composition, shared state, and query
-definitions. Reusable UI primitives live in `components/common`; shadcn's UI
+`src/routes/index.tsx` registers the home page. The wishlist page calls
+`useStores` to load the catalog into Redux after hydration. The deal search
+query lives in `src/features/wishlist`. Reusable UI primitives live in
+`components/common`; shadcn's UI
 alias points there as well.
 
 Import values and types explicitly from their defining modules. Use inline

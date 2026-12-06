@@ -1,12 +1,17 @@
 import { configureStore, createListenerMiddleware, isAnyOf } from "@reduxjs/toolkit";
 import { searchUiSlice } from "./search-ui-slice";
+import { storeCatalogSlice } from "./store-catalog-slice";
 import { wishlistSlice } from "./wishlist-slice";
 import { saveWishlist } from "@/lib/wishlist";
 
 export const createAppStore = () => {
   const listener = createListenerMiddleware();
   const store = configureStore({
-    reducer: { searchUi: searchUiSlice.reducer, wishlist: wishlistSlice.reducer },
+    reducer: {
+      searchUi: searchUiSlice.reducer,
+      storeCatalog: storeCatalogSlice.reducer,
+      wishlist: wishlistSlice.reducer,
+    },
     middleware: (getDefaultMiddleware) => getDefaultMiddleware().prepend(listener.middleware),
   });
 
