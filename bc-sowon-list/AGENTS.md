@@ -6,7 +6,7 @@ These instructions apply to this backend module. Keep backend-only tasks here; d
 
 - [pom.xml](pom.xml) defines Java 25, Spring Boot, Spring MVC, Spring Data JPA, and Flyway. Use the checked-in Maven wrapper rather than changing tool or dependency versions to work around local setup.
 - Put backend features under [`com.patryk.sowon_list`](src/main/java/com/patryk/sowon_list), grouped by feature like [`store`](src/main/java/com/patryk/sowon_list/store). Use constructor injection and explicit response DTOs rather than serializing JPA entities. Add a service when there is business logic to own, not just to forward a repository call.
-- [`GET /api/stores`](src/main/java/com/patryk/sowon_list/store/StoreController.java) reads the PostgreSQL store catalog. It returns `id` (the stable SowonList slug), `name`, and `baseUrl` in name order, or `[]` for an empty catalog. The initial catalog is Epic Games, GOG, and Steam. Keep numeric primary keys and `has_api` internal; these slugs are not CheapShark IDs. Do not fetch an upstream catalog or translate a database failure into an empty result.
+- The [backend API contract](API.md) defines the grouped store catalog and region-aware deal search. Keep numeric database primary keys and `has_api` internal. Do not translate a database failure into an empty catalog or use CheapShark as a substitute for regional prices.
 
 ## Schema and regional pricing
 
