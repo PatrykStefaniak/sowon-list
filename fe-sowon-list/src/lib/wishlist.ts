@@ -1,16 +1,25 @@
-import { useEffect, useState } from "react";
+import { z } from "zod";
 
-export type WishItem = {
-  dealID: string;
-  title: string;
-  storeID: string;
-  thumb: string;
-  price: number;
-  normalPrice: number;
-  savings: number;
-  targetPrice?: number | undefined;
-  targetDiscount?: number | undefined;
-};
+const wishItemSchema = z.object({
+  dealID: z.string().refine((id) => {
+    try {
+      decodeURIComponent(id);
+      return true;
+    } catch {
+      return false;
+    }
+  }),
+  title: z.string(),
+  storeID: z.string(),
+  thumb: z.string(),
+  price: z.number(),
+  normalPrice: z.number(),
+  savings: z.number(),
+  targetPrice: z.number().optional(),
+  targetDiscount: z.number().optional(),
+});
+
+export type WishItem = z.infer<typeof wishItemSchema>;
 
 /** An item hits its target when every target the user set is met. No targets = no alert. */
 export const meetsTarget = (
@@ -33,32 +42,30 @@ export const passesFilters = (
   return true;
 };
 
-const KEY = "sowon-wishlist";
+const key = "sowon-wishlist";
 
-export const useWishlist = () => {
-  const [items, setItems] = useState<WishItem[]>([]);
-  const [ready, setReady] = useState(false);
-  useEffect(() => {
-    try {
-      setItems(JSON.parse(localStorage.getItem(KEY) ?? "[]") as WishItem[]);
-    } catch {
-      setItems([]);
+export const loadWishlist = (): WishItem[] => {
+  if (typeof window === "undefined") return [];
+  try {
+    const saved: unknown = JSON.parse(window.localStorage.getItem(key) ?? "[]");
+    if (!Array.isArray(saved)) return [];
+
+    const items = new Map<string, WishItem>();
+    for (const entry of saved) {
+      const { success, data } = wishItemSchema.safeParse(entry);
+      if (success && !items.has(data.dealID)) items.set(data.dealID, data);
     }
-    setReady(true);
-  }, []);
-  useEffect(() => {
-    if (ready) localStorage.setItem(KEY, JSON.stringify(items));
-  }, [items, ready]);
+    return [...items.values()];
+  } catch {
+    return [];
+  }
+};
 
-  return {
-    items,
-    add: (list: WishItem[]) =>
-      setItems((prev) => [
-        ...prev,
-        ...list.filter((n) => !prev.some((p) => p.dealID === n.dealID)),
-      ]),
-    remove: (id: string) => setItems((prev) => prev.filter((p) => p.dealID !== id)),
-    update: (id: string, patch: Partial<WishItem>) =>
-      setItems((prev) => prev.map((p) => (p.dealID === id ? { ...p, ...patch } : p))),
-  };
+export const saveWishlist = (items: WishItem[]) => {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify(items));
+  } catch {
+    // The guest wishlist remains usable in memory if storage is unavailable.
+  }
 };

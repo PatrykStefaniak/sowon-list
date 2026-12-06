@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { dealStoreIdsSchema, dealTitleSchema } from "@/lib/deal-search-fields";
 
 const API = "https://www.cheapshark.com/api/1.0";
 const UA = "SowonList/1.0 (wishlist app)";
@@ -39,8 +40,8 @@ export const searchDeals = createServerFn({ method: "GET" })
   .validator((d) =>
     z
       .object({
-        title: z.string().trim().min(1).max(100),
-        storeIDs: z.array(z.string().regex(/^\d+$/)).max(50),
+        title: dealTitleSchema,
+        storeIDs: dealStoreIdsSchema,
         maxPrice: z.number().min(0).max(1000).optional(),
       })
       .parse(d),

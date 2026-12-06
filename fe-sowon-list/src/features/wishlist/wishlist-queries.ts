@@ -14,7 +14,7 @@ export const useDealSearch = (input: DealSearchInput | null) => {
   const search = useServerFn(searchDeals);
 
   return useQuery({
-    queryKey: ["deals", input],
+    queryKey: ["deals", input && { ...input, storeIDs: [...input.storeIDs].sort() }],
     queryFn: input === null ? skipToken : () => search({ data: input }),
   });
 };

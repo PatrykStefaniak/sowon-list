@@ -1,6 +1,8 @@
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Outlet, createRootRouteWithContext, HeadContent, Scripts } from "@tanstack/react-router";
 import { type ReactNode } from "react";
+import { Provider } from "react-redux";
+import type { AppStore } from "@/stores/store";
 
 import appCss from "../styles.css?url";
 import sowonCss from "../styles/sowon.scss?url";
@@ -26,16 +28,18 @@ const RootShell = ({ children }: { children: ReactNode }) => {
 };
 
 const RootComponent = () => {
-  const { queryClient } = Route.useRouteContext();
+  const { queryClient, store } = Route.useRouteContext();
 
   return (
     <QueryClientProvider client={queryClient}>
-      <Outlet />
+      <Provider store={store}>
+        <Outlet />
+      </Provider>
     </QueryClientProvider>
   );
 };
 
-export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
+export const Route = createRootRouteWithContext<{ queryClient: QueryClient; store: AppStore }>()({
   head: () => ({
     meta: [
       { charSet: "utf-8" },
