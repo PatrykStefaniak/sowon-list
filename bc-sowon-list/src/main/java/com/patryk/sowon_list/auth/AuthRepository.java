@@ -1,0 +1,119 @@
+package com.patryk.sowon_list.auth;
+
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
+
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+@Repository
+class AuthRepository {
+    private final JdbcClient jdbc;
+
+    AuthRepository(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    // Serialize signup, resend, and activation for this address, across app instances.
+    void lockEmail(String email) {
+        jdbc.sql("SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(:email, 0))")
+                .param("email", email).query(Integer.class).single();
+    }
+
+    boolean accountExists(String email) {
+        return jdbc.sql("SELECT EXISTS (SELECT 1 FROM users WHERE lower(email) = :email)")
+                .param("email", email).query(Boolean.class).single();
+    }
+
+    Optional<PasswordAccount> findVerifiedAccount(String email) {
+        return jdbc.sql("""
+                SELECT id, email, password_hash
+                FROM users
+                WHERE lower(email) = :email AND email_verified_at IS NOT NULL AND password_hash IS NOT NULL
+                """).param("email", email).query((row, index) ->
+                new PasswordAccount(row.getLong("id"), row.getString("email"), row.getString("password_hash")))
+                .optional();
+    }
+
+    long createPendingSignup(String email, String passwordHash, OffsetDateTime expiresAt) {
+        return jdbc.sql("""
+                INSERT INTO pending_signups (email, password_hash, expires_at)
+                VALUES (:email, :password, :expires) RETURNING id
+                """).param("email", email).param("password", passwordHash).param("expires", expiresAt)
+                .query(Long.class).single();
+    }
+
+    Optional<Long> latestPendingSignup(String email, OffsetDateTime now) {
+        return jdbc.sql("""
+                SELECT id FROM pending_signups
+                WHERE email = :email AND expires_at > :now
+                ORDER BY id DESC LIMIT 1
+                """).param("email", email).param("now", now).query(Long.class).optional();
+    }
+
+    Optional<PendingSignup> findPendingSignup(String tokenHash, OffsetDateTime now) {
+        return jdbc.sql("""
+                SELECT s.id, s.email, s.password_hash
+                FROM signup_verification_tokens t JOIN pending_signups s ON s.id = t.signup_id
+                WHERE t.token_hash = :token AND s.expires_at > :now
+                """).param("token", tokenHash).param("now", now).query((row, index) ->
+                new PendingSignup(row.getLong("id"), row.getString("email"), row.getString("password_hash")))
+                .optional();
+    }
+
+    Optional<Long> verifySignup(PendingSignup signup, OffsetDateTime now) {
+        // The unique index also protects against other account creation paths.
+        return jdbc.sql("""
+                INSERT INTO users (email, password_hash, email_verified_at)
+                SELECT email, password_hash, :now FROM pending_signups WHERE id = :id AND expires_at > :now
+                ON CONFLICT (lower(email)) DO NOTHING RETURNING id
+                """).param("id", signup.id()).param("now", now).query(Long.class).optional();
+    }
+
+    void deletePendingSignups(String email) {
+        jdbc.sql("DELETE FROM pending_signups WHERE email = :email").param("email", email).update();
+    }
+
+    void addVerificationToken(long signupId, String tokenHash) {
+        jdbc.sql("INSERT INTO signup_verification_tokens (token_hash, signup_id) VALUES (:token, :id)")
+                .param("token", tokenHash).param("id", signupId).update();
+    }
+
+    List<OffsetDateTime> recentSends(String email, String purpose, OffsetDateTime since) {
+        return jdbc.sql("""
+                SELECT sent_at FROM auth_email_sends
+                WHERE email = :email AND purpose = :purpose AND sent_at > :since
+                ORDER BY sent_at DESC LIMIT 5
+                """).param("email", email).param("purpose", purpose).param("since", since)
+                .query((row, index) -> row.getObject("sent_at", OffsetDateTime.class)).list();
+    }
+
+    void recordSend(String email, String purpose, OffsetDateTime now) {
+        jdbc.sql("INSERT INTO auth_email_sends (email, purpose, sent_at) VALUES (:email, :purpose, :now)")
+                .param("email", email).param("purpose", purpose).param("now", now).update();
+    }
+
+    boolean allowRequest(String action, String address, OffsetDateTime now) {
+        return jdbc.sql("""
+                INSERT INTO auth_request_limits (action, client_address, window_start, requests)
+                VALUES (:action, :address, date_bin('15 minutes', :now, TIMESTAMPTZ '2000-01-01 00:00:00+00'), 1)
+                ON CONFLICT (action, client_address, window_start)
+                DO UPDATE SET requests = auth_request_limits.requests + 1
+                WHERE auth_request_limits.requests < 30
+                RETURNING requests
+                """).param("action", action).param("address", address).param("now", now)
+                .query(Integer.class).optional().isPresent();
+    }
+
+    void deleteExpired(OffsetDateTime now) {
+        jdbc.sql("DELETE FROM pending_signups WHERE expires_at <= :now").param("now", now).update();
+        jdbc.sql("DELETE FROM auth_email_sends WHERE sent_at <= :cutoff").param("cutoff", now.minusDays(1)).update();
+        jdbc.sql("DELETE FROM auth_request_limits WHERE window_start <= :cutoff")
+                .param("cutoff", now.minusHours(1)).update();
+    }
+
+    record PendingSignup(long id, String email, String passwordHash) {}
+
+    record PasswordAccount(long id, String email, String passwordHash) {}
+}

@@ -1,0 +1,147 @@
+package com.patryk.sowon_list.auth;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.patryk.sowon_list.auth.PasswordAccounts.AccountPrincipal;
+
+@RestController
+@RequestMapping("/api/auth")
+class AuthController {
+    private static final String VERIFICATION_EMAIL_ACTION = "signup_email";
+    private final PasswordAccounts accounts;
+    private final SessionAuthenticationStrategy sessions;
+    private final HttpSessionSecurityContextRepository contexts;
+
+    AuthController(PasswordAccounts accounts, SessionAuthenticationStrategy sessions,
+            HttpSessionSecurityContextRepository contexts) {
+        this.accounts = accounts;
+        this.sessions = sessions;
+        this.contexts = contexts;
+    }
+
+    @PostMapping(path = "/register", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    void register(@Valid @RequestBody Registration registration, HttpServletRequest request) {
+        if (accounts.allowRequest(VERIFICATION_EMAIL_ACTION, request.getRemoteAddr())) {
+            accounts.register(registration.email(), registration.password());
+        }
+    }
+
+    @PostMapping(path = "/verification/resend", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    void resend(@Valid @RequestBody EmailAddress address, HttpServletRequest request) {
+        if (accounts.allowRequest(VERIFICATION_EMAIL_ACTION, request.getRemoteAddr())) {
+            accounts.resend(address.email());
+        }
+    }
+
+    @PostMapping(path = "/verify-email", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    AccountResponse verify(@Valid @RequestBody Confirmation confirmation, HttpServletRequest request,
+            HttpServletResponse response) {
+        requireRateLimit("verify_email", request);
+        return signIn(accounts.verify(confirmation.token(), confirmation.password()), request, response);
+    }
+
+    @PostMapping(path = "/login", consumes = MediaType.APPLICATION_JSON_VALUE)
+    AccountResponse login(@Valid @RequestBody Login login, HttpServletRequest request,
+            HttpServletResponse response) {
+        requireRateLimit("password_login", request);
+        return signIn(accounts.login(login.email(), login.password()), request, response);
+    }
+
+    @GetMapping("/me")
+    AccountResponse me(@AuthenticationPrincipal AccountPrincipal account) {
+        return new AccountResponse(account.email());
+    }
+
+    @GetMapping("/csrf")
+    CsrfResponse csrf(CsrfToken token) {
+        return new CsrfResponse(token.getHeaderName(), token.getToken());
+    }
+
+    @ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class})
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    void invalidRequest() {
+        // Validation and JSON parser exceptions may contain a rejected password or token.
+    }
+
+    private AccountResponse signIn(Optional<AccountPrincipal> candidate, HttpServletRequest request,
+            HttpServletResponse response) {
+        AccountPrincipal account = candidate.orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+        var authentication = UsernamePasswordAuthenticationToken.authenticated(account, null, List.of());
+        sessions.onAuthentication(authentication, request, response);
+        var context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(authentication);
+        SecurityContextHolder.setContext(context);
+        contexts.saveContext(context, request, response);
+        return new AccountResponse(account.email());
+    }
+
+    private void requireRateLimit(String action, HttpServletRequest request) {
+        if (!accounts.allowRequest(action, request.getRemoteAddr())) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
+        }
+    }
+
+    private static String normalizeEmail(String email) {
+        return email == null ? null : email.strip().toLowerCase(Locale.ROOT);
+    }
+
+    record Registration(@NotBlank @Email @Size(max = 254) String email,
+            @NotNull @Size(min = 15, max = 128) String password) {
+        Registration {
+            email = normalizeEmail(email);
+        }
+    }
+
+    record EmailAddress(@NotBlank @Email @Size(max = 254) String email) {
+        EmailAddress {
+            email = normalizeEmail(email);
+        }
+    }
+
+    record Login(@NotBlank @Email @Size(max = 254) String email,
+            @NotNull @Size(min = 1, max = 128) String password) {
+        Login {
+            email = normalizeEmail(email);
+        }
+    }
+
+    record Confirmation(@NotNull @Pattern(regexp = "[A-Za-z0-9_-]{43}") String token,
+            @NotNull @Size(min = 1, max = 128) String password) {}
+
+    record AccountResponse(String email) {}
+
+    record CsrfResponse(String headerName, String token) {}
+}
