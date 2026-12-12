@@ -25,7 +25,7 @@ final class AccountSessionFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         var authentication = SecurityContextHolder.getContext().getAuthentication();
-        // A login that started before the reset may save a session after the bulk delete.
+        // An in-flight sign-in may save a session after a password reset or account deletion.
         if (authentication != null && authentication.getPrincipal() instanceof AccountPrincipal principal
                 && !accounts.isCurrent(principal)) {
             logout.logout(request, response, authentication);

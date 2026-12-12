@@ -12,6 +12,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -26,6 +27,12 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.session.Session;
+import org.springframework.session.SessionRepository;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -37,6 +44,7 @@ class PasswordAccountsTests {
     private static final String NEW_PASSWORD = "another long example password";
     private static final String RESET_REQUEST = "/api/auth/password-reset/request";
     private static final String RESET_CONFIRM = "/api/auth/password-reset/confirm";
+    private static final String DELETE_ACCOUNT = "/api/users/me";
     private final String clientIp = "2001:db8::" + UUID.randomUUID().toString().substring(0, 4)
             + ":" + UUID.randomUUID().toString().substring(0, 4);
     private final String email = UUID.randomUUID() + "@example.test";
@@ -48,6 +56,8 @@ class PasswordAccountsTests {
     @Autowired
     private JdbcClient jdbc;
     @Autowired
+    private SessionRepository<?> sessions;
+    @Autowired
     private JsonMapper json;
 
     @AfterEach
@@ -55,6 +65,7 @@ class PasswordAccountsTests {
         jdbc.sql("DELETE FROM spring_session WHERE principal_name IN (SELECT id::text FROM users WHERE email = ?)")
                 .param(email).update();
         jdbc.sql("DELETE FROM users WHERE email = ?").param(email).update();
+        jdbc.sql("DELETE FROM games WHERE title = ?").param(email).update();
         jdbc.sql("DELETE FROM pending_signups WHERE email = ?").param(email).update();
         jdbc.sql("DELETE FROM auth_email_sends WHERE email = ?").param(email).update();
         jdbc.sql("DELETE FROM auth_email_flow_attempts WHERE email = ?").param(email).update();
@@ -184,6 +195,60 @@ class PasswordAccountsTests {
     }
 
     @Test
+    void deletesTheAccountAndRevokesItsSessionsAndLinksWithoutDeletingSharedGames() throws Exception {
+        var firstDevice = new Browser();
+        var secondDevice = new Browser();
+        assertThat(firstDevice.post("/api/auth/register", credentials(email)).statusCode()).isEqualTo(202);
+        assertThat(firstDevice.post("/api/auth/verify-email", confirmation(mailedToken(1), PASSWORD)).statusCode())
+                .isEqualTo(201);
+        long userId = jdbc.sql("SELECT id FROM users WHERE email = ?").param(email).query(Long.class).single();
+        String sessionId = jdbc.sql("SELECT session_id FROM spring_session WHERE principal_name = ?")
+                .param(Long.toString(userId)).query(String.class).single();
+        ageSignIn(sessions, sessionId);
+        var staleDeletion = firstDevice.deleteAccount(firstDevice.csrf());
+        assertThat(staleDeletion.statusCode()).isEqualTo(403);
+        assertThat(json.readTree(staleDeletion.body()).get("code").asString()).isEqualTo("reauthentication_required");
+        assertThat(firstDevice.post("/api/auth/login", credentials(email)).statusCode()).isEqualTo(200);
+        assertThat(secondDevice.post("/api/auth/login", credentials(email)).statusCode()).isEqualTo(200);
+        assertThat(secondDevice.post(RESET_REQUEST, emailPayload()).statusCode()).isEqualTo(202);
+        String recoveryToken = mailedToken(2);
+        long gameId = jdbc.sql("INSERT INTO games (title) VALUES (?) RETURNING id")
+                .param(email).query(Long.class).single();
+        jdbc.sql("INSERT INTO wishlist_items (user_id, game_id, region_code) VALUES (?, ?, 'ES')")
+                .params(userId, gameId).update();
+
+        assertThat(firstDevice.deleteAccount(null).statusCode()).isEqualTo(403);
+        var deletion = firstDevice.deleteAccount(firstDevice.csrf());
+        assertThat(deletion.statusCode()).isEqualTo(204);
+        assertThat(deletion.headers().allValues("Set-Cookie")).anyMatch(cookie ->
+                cookie.startsWith("SESSION=") && cookie.contains("Max-Age=0"));
+        assertThat(jdbc.sql("SELECT count(*) FROM spring_session WHERE principal_name = ?")
+                .param(Long.toString(userId)).query(Integer.class).single()).isZero();
+        assertThat(jdbc.sql("SELECT count(*) FROM wishlist_items WHERE user_id = ?")
+                .param(userId).query(Integer.class).single()).isZero();
+        assertThat(jdbc.sql("SELECT count(*) FROM games WHERE id = ?")
+                .param(gameId).query(Integer.class).single()).isEqualTo(1);
+        assertThat(firstDevice.get("/api/auth/me").statusCode()).isEqualTo(401);
+        assertThat(secondDevice.get("/api/auth/me").statusCode()).isEqualTo(401);
+        assertThat(secondDevice.post(RESET_CONFIRM, reset(recoveryToken)).statusCode()).isEqualTo(401);
+        assertThat(secondDevice.post("/api/auth/login", credentials(email)).statusCode()).isEqualTo(401);
+    }
+
+    private static <S extends Session> void ageSignIn(SessionRepository<S> sessions, String sessionId) {
+        var session = sessions.findById(sessionId);
+        String contextKey = HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY;
+        SecurityContext previous = session.getAttribute(contextKey);
+        var authentication = previous.getAuthentication();
+        var aged = UsernamePasswordAuthenticationToken.authenticated(authentication.getPrincipal(), null,
+                authentication.getAuthorities());
+        aged.setDetails(Instant.now().minus(Duration.ofMinutes(6)));
+        var context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(aged);
+        session.setAttribute(contextKey, context);
+        sessions.save(session);
+    }
+
+    @Test
     void givesUnknownAddressesTheSameCountdownWithoutSendingMail() throws Exception {
         var browser = new Browser();
         var otherBrowser = new Browser();
@@ -273,6 +338,14 @@ class PasswordAccountsTests {
 
         private HttpResponse<String> get(String path) throws Exception {
             return http.send(request(path).GET().build(), HttpResponse.BodyHandlers.ofString());
+        }
+
+        private HttpResponse<String> deleteAccount(Csrf csrf) throws Exception {
+            var deletion = request(DELETE_ACCOUNT).DELETE();
+            if (csrf != null) {
+                deletion.header(csrf.headerName(), csrf.token());
+            }
+            return http.send(deletion.build(), HttpResponse.BodyHandlers.ofString());
         }
 
         private HttpResponse<String> post(String path, String body) throws Exception {

@@ -153,3 +153,18 @@ deployed backend, set `SOWON_GOOGLE_CALLBACK_URL` to its public HTTPS callback U
 and register that exact URL with Google. Use the same backend host for starting
 and completing the flow. Google sign-in does not use SMTP or require the Gmail
 account used for password emails.
+
+## `DELETE /api/users/me`
+
+Permanently deletes the signed-in account. Send the session cookie and a current
+CSRF header. No request body or account ID is needed.
+
+- `204`: deleted. The wishlist and outstanding account links are removed, and
+  every local session for that account is revoked. Shared games, listings, and
+  price history are kept.
+- `401`: not signed in, or the account or credentials changed before deletion.
+- `403` with `{ "code": "reauthentication_required" }`: the current session did
+  not sign in within the last five minutes. Sign in again using the account's
+  original method, fetch a fresh CSRF token, and retry. For Google this means
+  completing a new Google sign-in flow, which can reuse an existing Google session.
+- `403` without that code: the CSRF token is missing or invalid.

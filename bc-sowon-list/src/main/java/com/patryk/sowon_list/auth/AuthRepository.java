@@ -160,8 +160,17 @@ class AuthRepository {
 
     void revokeRecoveryAndSessions(long userId) {
         jdbc.sql("DELETE FROM password_reset_tokens WHERE user_id = :id").param("id", userId).update();
+        revokeSessions(userId);
+    }
+
+    void revokeSessions(long userId) {
         jdbc.sql("DELETE FROM spring_session WHERE principal_name = :principal")
                 .param("principal", Long.toString(userId)).update();
+    }
+
+    boolean deleteAccount(AccountPrincipal account) {
+        return jdbc.sql("DELETE FROM users WHERE id = :id AND credential_version = :version")
+                .param("id", account.id()).param("version", account.credentialVersion()).update() == 1;
     }
 
     boolean isCurrentCredential(long userId, long credentialVersion) {

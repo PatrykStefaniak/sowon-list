@@ -114,6 +114,10 @@ class GoogleSignInTests {
                 SELECT count(*) FROM password_reset_tokens t JOIN users u ON u.id = t.user_id WHERE u.email = ?
                 """).param(gmail).query(Integer.class).single()).isZero();
         verifyNoInteractions(mail);
+        assertThat(browser.deleteAccount().statusCode()).isEqualTo(204);
+        assertThat(browser.get("/api/auth/me").statusCode()).isEqualTo(401);
+        assertThat(jdbc.sql("SELECT count(*) FROM users WHERE google_subject = ?").param(subject)
+                .query(Integer.class).single()).isZero();
     }
 
     @Test
@@ -189,6 +193,11 @@ class GoogleSignInTests {
 
         HttpResponse<String> get(String path) throws Exception {
             return http.send(request(path).GET().build(), HttpResponse.BodyHandlers.ofString());
+        }
+
+        HttpResponse<String> deleteAccount() throws Exception {
+            var deletion = request("/api/users/me").header("X-CSRF-TOKEN", csrf()).DELETE().build();
+            return http.send(deletion, HttpResponse.BodyHandlers.ofString());
         }
 
         HttpResponse<String> post(String path, String body, String csrf) throws Exception {
