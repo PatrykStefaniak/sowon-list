@@ -4,6 +4,8 @@ import java.util.List;
 
 import jakarta.servlet.DispatcherType;
 
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -14,6 +16,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler;
@@ -30,11 +33,15 @@ import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
 class AuthSecurity {
     @Bean
     SecurityFilterChain apiSecurity(HttpSecurity http, HttpSessionSecurityContextRepository contexts,
-            HttpSessionCsrfTokenRepository csrfTokens, PasswordAccounts accounts) throws Exception {
+            HttpSessionCsrfTokenRepository csrfTokens, PasswordAccounts accounts, AccountSessions sessions,
+            @Qualifier("googleClient") ObjectProvider<ClientRegistrationRepository> clients,
+            GoogleAccounts googleAccounts) throws Exception {
+        clients.ifAvailable(registrations -> GoogleSignIn.configure(http, registrations, googleAccounts, sessions));
         return http
                 .authorizeHttpRequests(requests -> requests
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/stores", "/api/deals/search", "/api/auth/csrf").permitAll()
+                        .requestMatchers(HttpMethod.GET, GoogleSignIn.START, GoogleSignIn.CALLBACK).permitAll()
                         .requestMatchers(HttpMethod.HEAD, "/api/stores", "/api/deals/search").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/verify-email",
                                 "/api/auth/verification/resend", "/api/auth/login",

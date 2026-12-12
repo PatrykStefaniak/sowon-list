@@ -89,8 +89,6 @@ the fragment, obtain a CSRF token, and submit the emailed token and the
 password to the verification endpoint. This works from a different device
 or browser. Links are usable for up to 24 hours from their signup attempt.
 Confirming one attempt invalidates all pending links for that address.
-Migration preserves pre-existing user rows without treating their email
-addresses as verified.
 
 Signup and verification resend share one mail limit per address. Password
 recovery has its own limit on the same schedule: wait 1, 5, 15, and 60 minutes,
@@ -127,3 +125,31 @@ SMTP pilot, set `SPRING_MAIL_HOST=smtp.gmail.com`, `SPRING_MAIL_PORT=587`,
 `SPRING_MAIL_USERNAME` and `SOWON_AUTH_MAIL_FROM` to the Gmail address and
 `SPRING_MAIL_PASSWORD` to its app password. Keep credentials out of source
 control.
+
+## Google sign-in
+
+1. Navigate the browser to `GET /api/auth/oauth2/google`. The backend redirects
+   to Google. Start and finish in the same browser so the callback can match the
+   authorization request to its session. Don't call this endpoint with `fetch`.
+2. Google returns the browser to `GET /api/auth/google/callback`. On success the
+   backend rotates the session and redirects to `/api/auth/me`, which returns
+   `{ "email": "…" }`. Fetch a fresh token from `/api/auth/csrf` before the next
+   POST. A cancelled, invalid, or ineligible sign-in returns `401`.
+
+The first successful sign-in creates an account for a verified Gmail or Google
+Workspace address. A pending password signup does not reserve the address; its
+links become unusable when the Google account is created. If a local account
+already uses the address, sign in with that account's original method. Accounts
+are never linked by email. Returning Google users are identified by their stable
+Google subject, not their current Google email. Google-only accounts cannot
+sign in with a password or use password reset to add one. Logout ends the local
+session, not the Google session.
+
+Create a Google OAuth client of type **Web application**, register
+`http://localhost:8080/api/auth/google/callback` as an authorized redirect URI,
+and set `SOWON_GOOGLE_CLIENT_ID` and `SOWON_GOOGLE_CLIENT_SECRET` on the backend.
+The Google endpoints return `404` if the integration is not configured. For a
+deployed backend, set `SOWON_GOOGLE_CALLBACK_URL` to its public HTTPS callback URL
+and register that exact URL with Google. Use the same backend host for starting
+and completing the flow. Google sign-in does not use SMTP or require the Gmail
+account used for password emails.

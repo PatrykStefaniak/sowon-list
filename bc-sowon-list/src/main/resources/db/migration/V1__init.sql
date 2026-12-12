@@ -5,14 +5,100 @@
 -- users
 -- ---------------------------------------------------------------
 CREATE TABLE users (
-    id             BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    email          TEXT        NOT NULL,
-    password_hash  TEXT        NOT NULL,
-    created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+    id                  BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    email               TEXT        NOT NULL,
+    password_hash       TEXT,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    email_verified_at   TIMESTAMPTZ,
+    credential_version  BIGINT      NOT NULL DEFAULT 0,
+    google_subject      TEXT        UNIQUE,
+    CONSTRAINT users_has_credential CHECK (password_hash IS NOT NULL OR google_subject IS NOT NULL)
 );
 
 -- Case-insensitive uniqueness: Foo@x.com and foo@x.com are the same account
 CREATE UNIQUE INDEX users_email_lower_uq ON users (lower(email));
+
+-- ---------------------------------------------------------------
+-- Password signup, verification, and recovery
+-- ---------------------------------------------------------------
+CREATE TABLE pending_signups (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    email TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX pending_signups_email_idx ON pending_signups (email, id DESC);
+CREATE INDEX pending_signups_expiry_idx ON pending_signups (expires_at);
+
+CREATE TABLE signup_verification_tokens (
+    token_hash CHAR(64) PRIMARY KEY,
+    signup_id BIGINT NOT NULL REFERENCES pending_signups (id) ON DELETE CASCADE
+);
+CREATE INDEX signup_verification_tokens_signup_idx ON signup_verification_tokens (signup_id);
+
+CREATE TABLE password_reset_tokens (
+    token_hash CHAR(64) PRIMARY KEY,
+    user_id BIGINT REFERENCES users (id) ON DELETE CASCADE,
+    signup_id BIGINT REFERENCES pending_signups (id) ON DELETE CASCADE,
+    expires_at TIMESTAMPTZ NOT NULL,
+    CHECK (num_nonnulls(user_id, signup_id) = 1)
+);
+CREATE INDEX password_reset_tokens_user_idx ON password_reset_tokens (user_id);
+CREATE INDEX password_reset_tokens_signup_idx ON password_reset_tokens (signup_id);
+CREATE INDEX password_reset_tokens_expiry_idx ON password_reset_tokens (expires_at);
+
+-- ---------------------------------------------------------------
+-- Authentication and email rate limits
+-- ---------------------------------------------------------------
+CREATE TABLE auth_email_sends (
+    email TEXT NOT NULL,
+    purpose TEXT NOT NULL,
+    sent_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX auth_email_sends_recipient_idx ON auth_email_sends (email, purpose, sent_at DESC);
+CREATE INDEX auth_email_sends_expiry_idx ON auth_email_sends (sent_at);
+
+-- Browser-local countdowns are independent of whether the address can receive email.
+CREATE TABLE auth_email_flow_attempts (
+    flow_hash CHAR(64) NOT NULL,
+    email TEXT NOT NULL,
+    purpose TEXT NOT NULL,
+    attempted_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX auth_email_flow_attempts_lookup_idx
+    ON auth_email_flow_attempts (flow_hash, email, purpose, attempted_at DESC);
+CREATE INDEX auth_email_flow_attempts_expiry_idx ON auth_email_flow_attempts (attempted_at);
+
+CREATE TABLE auth_request_limits (
+    action TEXT NOT NULL,
+    client_address TEXT NOT NULL,
+    window_start TIMESTAMPTZ NOT NULL,
+    requests INTEGER NOT NULL,
+    PRIMARY KEY (action, client_address, window_start)
+);
+CREATE INDEX auth_request_limits_expiry_idx ON auth_request_limits (window_start);
+
+-- ---------------------------------------------------------------
+-- Spring Session JDBC's PostgreSQL schema, managed by Flyway.
+-- ---------------------------------------------------------------
+CREATE TABLE spring_session (
+    primary_id CHAR(36) NOT NULL PRIMARY KEY,
+    session_id CHAR(36) NOT NULL UNIQUE,
+    creation_time BIGINT NOT NULL,
+    last_access_time BIGINT NOT NULL,
+    max_inactive_interval INT NOT NULL,
+    expiry_time BIGINT NOT NULL,
+    principal_name VARCHAR(100)
+);
+CREATE INDEX spring_session_expiry_idx ON spring_session (expiry_time);
+CREATE INDEX spring_session_principal_idx ON spring_session (principal_name);
+
+CREATE TABLE spring_session_attributes (
+    session_primary_id CHAR(36) NOT NULL REFERENCES spring_session (primary_id) ON DELETE CASCADE,
+    attribute_name VARCHAR(200) NOT NULL,
+    attribute_bytes BYTEA NOT NULL,
+    PRIMARY KEY (session_primary_id, attribute_name)
+);
 
 -- ---------------------------------------------------------------
 -- games: cache of metadata (e.g. from IGDB), filled on demand

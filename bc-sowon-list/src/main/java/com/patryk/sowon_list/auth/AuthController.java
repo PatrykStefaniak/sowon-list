@@ -1,6 +1,5 @@
 package com.patryk.sowon_list.auth;
 
-import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 
@@ -16,12 +15,9 @@ import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.HttpMessageNotReadableException;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
-import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
-import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -40,15 +36,12 @@ import com.patryk.sowon_list.auth.PasswordAccounts.AccountPrincipal;
 class AuthController {
     private static final String VERIFICATION_EMAIL_ACTION = "signup_email";
     private final PasswordAccounts accounts;
-    private final SessionAuthenticationStrategy sessions;
-    private final HttpSessionSecurityContextRepository contexts;
+    private final AccountSessions sessions;
     private final SecurityContextLogoutHandler logout = new SecurityContextLogoutHandler();
 
-    AuthController(PasswordAccounts accounts, SessionAuthenticationStrategy sessions,
-            HttpSessionSecurityContextRepository contexts) {
+    AuthController(PasswordAccounts accounts, AccountSessions sessions) {
         this.accounts = accounts;
         this.sessions = sessions;
-        this.contexts = contexts;
     }
 
     @PostMapping(path = "/register", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -120,12 +113,7 @@ class AuthController {
     private AccountResponse signIn(Optional<AccountPrincipal> candidate, HttpServletRequest request,
             HttpServletResponse response) {
         AccountPrincipal account = candidate.orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
-        var authentication = UsernamePasswordAuthenticationToken.authenticated(account, null, List.of());
-        sessions.onAuthentication(authentication, request, response);
-        var context = SecurityContextHolder.createEmptyContext();
-        context.setAuthentication(authentication);
-        SecurityContextHolder.setContext(context);
-        contexts.saveContext(context, request, response);
+        sessions.signIn(account, request, response);
         return new AccountResponse(account.email());
     }
 

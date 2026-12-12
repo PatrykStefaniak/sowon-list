@@ -8,6 +8,8 @@ import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import com.patryk.sowon_list.auth.PasswordAccounts.AccountPrincipal;
+
 @Repository
 class AuthRepository {
     private final JdbcClient jdbc;
@@ -16,7 +18,7 @@ class AuthRepository {
         this.jdbc = jdbc;
     }
 
-    // Serialize signup, resend, activation, and recovery for this address, across app instances.
+    // Serialize account creation and email flows for this address, across app instances.
     void lockEmail(String email) {
         jdbc.sql("SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(:email, 0))")
                 .param("email", email).query(Integer.class).single();
@@ -25,6 +27,20 @@ class AuthRepository {
     boolean accountExists(String email) {
         return jdbc.sql("SELECT EXISTS (SELECT 1 FROM users WHERE lower(email) = :email)")
                 .param("email", email).query(Boolean.class).single();
+    }
+
+    Optional<AccountPrincipal> findGoogleAccount(String subject) {
+        return jdbc.sql("SELECT id, email, credential_version FROM users WHERE google_subject = :subject")
+                .param("subject", subject).query((row, index) ->
+                        new AccountPrincipal(row.getLong("id"), row.getString("email"),
+                                row.getLong("credential_version"))).optional();
+    }
+
+    boolean createGoogleAccount(String email, String subject) {
+        return jdbc.sql("""
+                INSERT INTO users (email, google_subject, email_verified_at)
+                VALUES (:email, :subject, now()) ON CONFLICT DO NOTHING
+                """).param("email", email).param("subject", subject).update() == 1;
     }
 
     Optional<PasswordAccount> findVerifiedAccount(String email) {
