@@ -21,6 +21,7 @@ import org.springframework.security.web.authentication.session.ChangeSessionIdAu
 import org.springframework.security.web.authentication.session.CompositeSessionAuthenticationStrategy;
 import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.csrf.CsrfAuthenticationStrategy;
 import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
 
@@ -29,19 +30,21 @@ import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
 class AuthSecurity {
     @Bean
     SecurityFilterChain apiSecurity(HttpSecurity http, HttpSessionSecurityContextRepository contexts,
-            HttpSessionCsrfTokenRepository csrfTokens) throws Exception {
+            HttpSessionCsrfTokenRepository csrfTokens, PasswordAccounts accounts) throws Exception {
         return http
                 .authorizeHttpRequests(requests -> requests
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/stores", "/api/deals/search", "/api/auth/csrf").permitAll()
                         .requestMatchers(HttpMethod.HEAD, "/api/stores", "/api/deals/search").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/verify-email",
-                                "/api/auth/verification/resend", "/api/auth/login").permitAll()
+                                "/api/auth/verification/resend", "/api/auth/login",
+                                "/api/auth/password-reset/request", "/api/auth/password-reset/confirm").permitAll()
                         .anyRequest().authenticated())
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .requestCache(AbstractHttpConfigurer::disable)
                 .securityContext(context -> context.securityContextRepository(contexts))
+                .addFilterAfter(new AccountSessionFilter(accounts), SecurityContextHolderFilter.class)
                 .csrf(csrf -> csrf.csrfTokenRepository(csrfTokens))
                 .exceptionHandling(errors -> errors.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                 .logout(logout -> logout.logoutUrl("/api/auth/logout")

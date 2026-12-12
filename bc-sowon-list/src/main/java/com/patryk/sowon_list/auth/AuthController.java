@@ -19,6 +19,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfToken;
@@ -41,6 +42,7 @@ class AuthController {
     private final PasswordAccounts accounts;
     private final SessionAuthenticationStrategy sessions;
     private final HttpSessionSecurityContextRepository contexts;
+    private final SecurityContextLogoutHandler logout = new SecurityContextLogoutHandler();
 
     AuthController(PasswordAccounts accounts, SessionAuthenticationStrategy sessions,
             HttpSessionSecurityContextRepository contexts) {
@@ -51,17 +53,36 @@ class AuthController {
 
     @PostMapping(path = "/register", consumes = MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.ACCEPTED)
-    void register(@Valid @RequestBody Registration registration, HttpServletRequest request) {
-        if (accounts.allowRequest(VERIFICATION_EMAIL_ACTION, request.getRemoteAddr())) {
-            accounts.register(registration.email(), registration.password());
-        }
+    EmailRequestResponse register(@Valid @RequestBody Registration registration, HttpServletRequest request) {
+        boolean allowed = accounts.allowRequest(VERIFICATION_EMAIL_ACTION, request.getRemoteAddr());
+        return new EmailRequestResponse(accounts.register(registration.email(), registration.password(),
+                request.getSession().getId(), allowed));
     }
 
     @PostMapping(path = "/verification/resend", consumes = MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.ACCEPTED)
-    void resend(@Valid @RequestBody EmailAddress address, HttpServletRequest request) {
-        if (accounts.allowRequest(VERIFICATION_EMAIL_ACTION, request.getRemoteAddr())) {
-            accounts.resend(address.email());
+    EmailRequestResponse resend(@Valid @RequestBody EmailAddress address, HttpServletRequest request) {
+        boolean allowed = accounts.allowRequest(VERIFICATION_EMAIL_ACTION, request.getRemoteAddr());
+        return new EmailRequestResponse(accounts.resend(address.email(), request.getSession().getId(), allowed));
+    }
+
+    @PostMapping(path = "/password-reset/request", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    EmailRequestResponse requestRecovery(@Valid @RequestBody EmailAddress address, HttpServletRequest request) {
+        boolean allowed = accounts.allowRequest("password_reset_email", request.getRemoteAddr());
+        return new EmailRequestResponse(accounts.requestRecovery(address.email(), request.getSession().getId(),
+                allowed));
+    }
+
+    @PostMapping(path = "/password-reset/confirm", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void confirmRecovery(@Valid @RequestBody RecoveryConfirmation confirmation, HttpServletRequest request,
+            HttpServletResponse response, @AuthenticationPrincipal AccountPrincipal signedIn) {
+        requireRateLimit("password_reset_confirm", request);
+        var recovery = accounts.recover(confirmation.token(), confirmation.newPassword())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+        if (signedIn != null && signedIn.id() == recovery.userId()) {
+            logout.logout(request, response, SecurityContextHolder.getContext().getAuthentication());
         }
     }
 
@@ -140,6 +161,11 @@ class AuthController {
 
     record Confirmation(@NotNull @Pattern(regexp = "[A-Za-z0-9_-]{43}") String token,
             @NotNull @Size(min = 1, max = 128) String password) {}
+
+    record RecoveryConfirmation(@NotNull @Pattern(regexp = "[A-Za-z0-9_-]{43}") String token,
+            @NotNull @Size(min = 15, max = 128) String newPassword) {}
+
+    record EmailRequestResponse(long resendAfterSeconds) {}
 
     record AccountResponse(String email) {}
 

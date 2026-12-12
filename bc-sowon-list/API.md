@@ -68,12 +68,14 @@ cookies) in deployment. Sessions expire after 30 minutes of inactivity.
 | Method and path | Request body | Result |
 |---|---|---|
 | `GET /api/auth/csrf` | — | `200` with `{ "headerName": "X-CSRF-TOKEN", "token": "…" }`. Keep the session cookie and send the token as the named header on POST requests. |
-| `POST /api/auth/register` | `{ "email": "…", "password": "…" }` | Generic `202`. An accepted signup stores a pending password hash and queues a confirmation email. It does not create an account or start a signed-in session. |
-| `POST /api/auth/verification/resend` | `{ "email": "…" }` | Generic `202`. If allowed, send a new link for the latest unexpired signup without changing its password or invalidating earlier links. |
+| `POST /api/auth/register` | `{ "email": "…", "password": "…" }` | `202` with `{ "resendAfterSeconds": 60 }` on the first attempt. If allowed, stores a pending password hash and queues a confirmation email. Does not sign in. |
+| `POST /api/auth/verification/resend` | `{ "email": "…" }` | `202` with `resendAfterSeconds`. If allowed, sends a new link for the latest unexpired signup without changing its password or invalidating earlier links. |
 | `POST /api/auth/verify-email` | `{ "token": "…", "password": "…" }` | `201` with `{ "email": "…" }` and a signed-in session. Use the password originally chosen at signup. Invalid, used, or expired links and incorrect passwords return `401`. |
 | `POST /api/auth/login` | `{ "email": "…", "password": "…" }` | `200` with `{ "email": "…" }` and a signed-in session; generic `401` if credentials do not match or no confirmed account exists. |
 | `GET /api/auth/me` | — | `200` with `{ "email": "…" }` or `401` if signed out. |
 | `POST /api/auth/logout` | — | `204`, invalidates the current session and clears its cookie. Other sessions are unaffected. |
+| `POST /api/auth/password-reset/request` | `{ "email": "…" }` | `202` with `resendAfterSeconds`, even when no email is sent. Call this same endpoint to resend. |
+| `POST /api/auth/password-reset/confirm` | `{ "token": "…", "newPassword": "…" }` | `204` on success, without signing in. Invalid, used, or expired tokens return `401`. |
 
 Use JSON for POST bodies, except logout, which needs no body. Emails are
 trimmed and compared case-insensitively. New passwords must be 15–128
@@ -90,20 +92,35 @@ Confirming one attempt invalidates all pending links for that address.
 Migration preserves pre-existing user rows without treating their email
 addresses as verified.
 
-Signup and resend share one per-address mail limit. The wait after each
-accepted send is 1, 5, 15, and 60 minutes, with a maximum of five messages
-including the initial signup email in a rolling 24-hour window. Suppressed
-requests do not extend the cooldown. A generic `202` also covers unknown
-or existing addresses and does not guarantee delivery. A separate per-client
-address limit applies; excessive login or verification requests return
-`429`.
+Signup and verification resend share one mail limit per address. Password
+recovery has its own limit on the same schedule: wait 1, 5, 15, and 60 minutes,
+with a maximum of five link emails per flow in a rolling 24-hour window.
+A separate per-client address limit also applies. Excessive login attempts
+or token submissions return `429`.
+
+The `resendAfterSeconds` value is the earliest this browser session can try
+again for that address and flow. Use it for the countdown, not as confirmation
+of eligibility or delivery. Unknown and ineligible addresses get the same
+countdown behavior. Requesting too early returns the remaining time without
+restarting it. A new browser may see a different countdown; the shared
+per-address limit still applies.
+
+Password reset emails go only to a confirmed password account or to the
+address of an unexpired pending signup. A reset link is good for up to 30
+minutes (or until its pending signup expires, if sooner), and opening it does
+not change the account. Submit the token and a new 15–128 character password.
+For a pending signup, this confirms the address and invalidates its signup
+links. For an existing account, this replaces the password and revokes all
+sessions and remaining reset links. Both cases send a password-change notice
+and require a normal sign-in afterward.
 
 ### Local email delivery
 
 By default the backend sends to an SMTP capture service such as Mailpit at
-`localhost:1025`. For backend-only testing, copy the token from the captured
-email and call the API directly; the verification page is not part of this
-phase. Set `SOWON_AUTH_VERIFICATION_URL` to the page URL and
+`localhost:1025`. For backend-only testing, copy the token after `#token=` in
+the captured email and call the API directly; the confirmation and reset pages
+are not part of this phase. Set `SOWON_AUTH_VERIFICATION_URL` and
+`SOWON_AUTH_RECOVERY_URL` to the page URLs for those emails, and
 `SOWON_AUTH_MAIL_FROM` to the sender address for your environment. For a Gmail
 SMTP pilot, set `SPRING_MAIL_HOST=smtp.gmail.com`, `SPRING_MAIL_PORT=587`,
 `SOWON_SMTP_AUTH=true`, and `SOWON_SMTP_STARTTLS=true`. Set both

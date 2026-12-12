@@ -30,9 +30,15 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import tools.jackson.databind.json.JsonMapper;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "server.forward-headers-strategy=framework")
 class PasswordAccountsTests {
     private static final String PASSWORD = "a long example password";
+    private static final String NEW_PASSWORD = "another long example password";
+    private static final String RESET_REQUEST = "/api/auth/password-reset/request";
+    private static final String RESET_CONFIRM = "/api/auth/password-reset/confirm";
+    private final String clientIp = "2001:db8::" + UUID.randomUUID().toString().substring(0, 4)
+            + ":" + UUID.randomUUID().toString().substring(0, 4);
     private final String email = UUID.randomUUID() + "@example.test";
 
     @LocalServerPort
@@ -51,6 +57,8 @@ class PasswordAccountsTests {
         jdbc.sql("DELETE FROM users WHERE email = ?").param(email).update();
         jdbc.sql("DELETE FROM pending_signups WHERE email = ?").param(email).update();
         jdbc.sql("DELETE FROM auth_email_sends WHERE email = ?").param(email).update();
+        jdbc.sql("DELETE FROM auth_email_flow_attempts WHERE email = ?").param(email).update();
+        jdbc.sql("DELETE FROM auth_request_limits WHERE client_address = ?").param(clientIp).update();
     }
 
     @Test
@@ -89,19 +97,21 @@ class PasswordAccountsTests {
     @Test
     void appliesOneResendCooldownAcrossConcurrentRequestsWithoutInvalidatingEarlierLinks() throws Exception {
         var browser = new Browser();
-        assertThat(browser.post("/api/auth/register", credentials(email)).statusCode()).isEqualTo(202);
+        assertThat(resendDelay(browser.post("/api/auth/register", credentials(email)))).isEqualTo(60);
         String originalToken = mailedToken(1);
         String payload = "{\"email\":\"%s\"}".formatted(email);
-        assertThat(browser.post("/api/auth/verification/resend", payload).statusCode()).isEqualTo(202);
+        assertThat(resendDelay(browser.post("/api/auth/verification/resend", payload))).isBetween(1, 60);
         verify(mail, after(150).times(1)).send(any(SimpleMailMessage.class));
 
         jdbc.sql("UPDATE auth_email_sends SET sent_at = now() - INTERVAL '2 minutes' WHERE email = ?")
                 .param(email).update();
+        jdbc.sql("UPDATE auth_email_flow_attempts SET attempted_at = now() - INTERVAL '2 minutes' WHERE email = ?")
+                .param(email).update();
         var csrf = browser.csrf();
         var first = browser.postAsync("/api/auth/verification/resend", payload, csrf);
         var second = browser.postAsync("/api/auth/verification/resend", payload, csrf);
-        assertThat(first.get(5, TimeUnit.SECONDS).statusCode()).isEqualTo(202);
-        assertThat(second.get(5, TimeUnit.SECONDS).statusCode()).isEqualTo(202);
+        assertThat(resendDelay(first.get(5, TimeUnit.SECONDS))).isBetween(295, 300);
+        assertThat(resendDelay(second.get(5, TimeUnit.SECONDS))).isBetween(295, 300);
         String resentToken = mailedToken(2);
         assertThat(resentToken).isNotEqualTo(originalToken);
         assertThat(jdbc.sql("SELECT count(*) FROM auth_email_sends WHERE email = ?").param(email)
@@ -125,6 +135,96 @@ class PasswordAccountsTests {
                 .query(Integer.class).single()).isZero();
     }
 
+    @Test
+    void recoversAPendingSignupWithoutSigningInOrKeepingTheOriginalPassword() throws Exception {
+        var signupDevice = new Browser();
+        var recoveryDevice = new Browser();
+        assertThat(signupDevice.post("/api/auth/register", credentials(email)).statusCode()).isEqualTo(202);
+        String confirmationToken = mailedToken(1);
+        assertThat(resendDelay(recoveryDevice.post(RESET_REQUEST, emailPayload()))).isEqualTo(60);
+        String resetToken = mailedToken(2);
+        assertThat(recoveryDevice.post(RESET_CONFIRM, reset(confirmationToken)).statusCode()).isEqualTo(401);
+        assertThat(recoveryDevice.post("/api/auth/verify-email", confirmation(resetToken, PASSWORD)).statusCode())
+                .isEqualTo(401);
+
+        assertThat(recoveryDevice.post(RESET_CONFIRM, reset(resetToken)).statusCode()).isEqualTo(204);
+        assertThat(recoveryDevice.get("/api/auth/me").statusCode()).isEqualTo(401);
+        assertThat(signupDevice.post("/api/auth/verify-email", confirmation(confirmationToken, PASSWORD)).statusCode())
+                .isEqualTo(401);
+        assertThat(recoveryDevice.post(RESET_CONFIRM, reset(resetToken)).statusCode()).isEqualTo(401);
+        assertThat(recoveryDevice.post("/api/auth/login", credentials(email)).statusCode()).isEqualTo(401);
+        assertThat(recoveryDevice.post("/api/auth/login", credentials(email, NEW_PASSWORD)).statusCode()).isEqualTo(200);
+        verify(mail, timeout(5000).times(3)).send(any(SimpleMailMessage.class));
+    }
+
+    @Test
+    void resetRevokesBothSessionsAndEveryUnexpiredLinkForTheAccount() throws Exception {
+        var firstDevice = new Browser();
+        var secondDevice = new Browser();
+        assertThat(firstDevice.post("/api/auth/register", credentials(email)).statusCode()).isEqualTo(202);
+        assertThat(firstDevice.post("/api/auth/verify-email", confirmation(mailedToken(1), PASSWORD)).statusCode())
+                .isEqualTo(201);
+        assertThat(secondDevice.post("/api/auth/login", credentials(email)).statusCode()).isEqualTo(200);
+        assertThat(resendDelay(firstDevice.post(RESET_REQUEST, emailPayload()))).isEqualTo(60);
+        String olderLink = mailedToken(2);
+        jdbc.sql("UPDATE auth_email_sends SET sent_at = now() - INTERVAL '2 minutes' WHERE email = ?")
+                .param(email).update();
+        jdbc.sql("UPDATE auth_email_flow_attempts SET attempted_at = now() - INTERVAL '2 minutes' WHERE email = ?")
+                .param(email).update();
+        assertThat(resendDelay(firstDevice.post(RESET_REQUEST, emailPayload()))).isEqualTo(300);
+        String newerLink = mailedToken(3);
+
+        assertThat(firstDevice.post(RESET_CONFIRM, reset(olderLink)).statusCode()).isEqualTo(204);
+        assertThat(firstDevice.get("/api/auth/me").statusCode()).isEqualTo(401);
+        assertThat(secondDevice.get("/api/auth/me").statusCode()).isEqualTo(401);
+        assertThat(secondDevice.post(RESET_CONFIRM, reset(newerLink)).statusCode()).isEqualTo(401);
+        assertThat(secondDevice.post("/api/auth/login", credentials(email)).statusCode()).isEqualTo(401);
+        assertThat(secondDevice.post("/api/auth/login", credentials(email, NEW_PASSWORD)).statusCode()).isEqualTo(200);
+        verify(mail, timeout(5000).times(4)).send(any(SimpleMailMessage.class));
+    }
+
+    @Test
+    void givesUnknownAddressesTheSameCountdownWithoutSendingMail() throws Exception {
+        var browser = new Browser();
+        var otherBrowser = new Browser();
+        assertThat(resendDelay(browser.post(RESET_REQUEST, emailPayload()))).isEqualTo(60);
+        assertThat(resendDelay(browser.post(RESET_REQUEST, emailPayload()))).isBetween(1, 60);
+        assertThat(resendDelay(otherBrowser.post(RESET_REQUEST, emailPayload()))).isEqualTo(60);
+        verify(mail, after(150).never()).send(any(SimpleMailMessage.class));
+    }
+
+    @Test
+    void rejectsExpiredResetLinksAndDoesNotApplyPendingLinksToAnAccountCreatedLater() throws Exception {
+        var browser = new Browser();
+        assertThat(browser.post("/api/auth/register", credentials(email)).statusCode()).isEqualTo(202);
+        String confirmationToken = mailedToken(1);
+        assertThat(resendDelay(browser.post(RESET_REQUEST, emailPayload()))).isEqualTo(60);
+        String expired = mailedToken(2);
+        jdbc.sql("""
+                UPDATE password_reset_tokens SET expires_at = now() - INTERVAL '1 second'
+                WHERE signup_id IN (SELECT id FROM pending_signups WHERE email = ?)
+                """).param(email).update();
+        assertThat(browser.post(RESET_CONFIRM, reset(expired)).statusCode()).isEqualTo(401);
+
+        assertThat(resendDelay(new Browser().post(RESET_REQUEST, emailPayload()))).isEqualTo(60);
+        jdbc.sql("""
+                UPDATE auth_email_sends SET sent_at = now() - INTERVAL '2 minutes'
+                WHERE email = ? AND purpose = 'password_reset'
+                """).param(email).update();
+        assertThat(resendDelay(new Browser().post(RESET_REQUEST, emailPayload()))).isEqualTo(60);
+        String stillFresh = mailedToken(3);
+        assertThat(browser.post("/api/auth/verify-email", confirmation(confirmationToken, PASSWORD)).statusCode())
+                .isEqualTo(201);
+        var otherBrowser = new Browser();
+        assertThat(otherBrowser.post(RESET_CONFIRM, reset(stillFresh)).statusCode()).isEqualTo(401);
+        assertThat(otherBrowser.post("/api/auth/login", credentials(email)).statusCode()).isEqualTo(200);
+    }
+
+    private int resendDelay(HttpResponse<String> response) throws Exception {
+        assertThat(response.statusCode()).isEqualTo(202);
+        return json.readTree(response.body()).get("resendAfterSeconds").asInt();
+    }
+
     private String mailedToken(int numberOfSends) {
         var messages = ArgumentCaptor.forClass(SimpleMailMessage.class);
         verify(mail, timeout(5000).times(numberOfSends)).send(messages.capture());
@@ -135,7 +235,19 @@ class PasswordAccountsTests {
     }
 
     private static String credentials(String email) {
-        return "{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, PASSWORD);
+        return credentials(email, PASSWORD);
+    }
+
+    private static String credentials(String email, String password) {
+        return "{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, password);
+    }
+
+    private String emailPayload() {
+        return "{\"email\":\"%s\"}".formatted(email);
+    }
+
+    private static String reset(String token) {
+        return "{\"token\":\"%s\",\"newPassword\":\"%s\"}".formatted(token, NEW_PASSWORD);
     }
 
     private static String confirmation(String token, String password) {
@@ -188,6 +300,7 @@ class PasswordAccountsTests {
 
         private HttpRequest.Builder request(String path) {
             return HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                    .header("X-Forwarded-For", clientIp)
                     .timeout(Duration.ofSeconds(5));
         }
     }
