@@ -26,6 +26,7 @@ export const Route = createRootRouteWithContext<{
   queryClient: QueryClient;
   store: AppStore;
   takeAccountEmailLink: () => AccountEmailLink | undefined;
+  googleSignInFailed: boolean;
 }>()({
   component: RootComponent,
   notFoundComponent: NotFoundPage,

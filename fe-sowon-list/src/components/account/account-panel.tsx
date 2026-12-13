@@ -3,6 +3,7 @@ import { useRouteContext } from "@tanstack/react-router";
 import { Button } from "@/components/common/button";
 import { useSession } from "@/hooks/use-session";
 import type { AccountEmailLink } from "@/lib/account-email-link";
+import { GoogleSignInButton } from "./google-sign-in-button";
 import { PasswordResetConfirmDialog } from "./password-reset-confirm-dialog";
 import { PasswordResetRequestDialog } from "./password-reset-request-dialog";
 import { RegistrationDialog, type RegistrationMode } from "./registration-dialog";
@@ -11,7 +12,7 @@ import { VerifyEmailDialog } from "./verify-email-dialog";
 
 export const AccountPanel = () => {
   const { account, retry } = useSession();
-  const { takeAccountEmailLink } = useRouteContext({ from: "__root__" });
+  const { takeAccountEmailLink, googleSignInFailed } = useRouteContext({ from: "__root__" });
   const [registrationMode, setRegistrationMode] = useState<RegistrationMode>(null);
   const [emailLink, setEmailLink] = useState<AccountEmailLink>();
   const [recoveryOpen, setRecoveryOpen] = useState(false);
@@ -30,6 +31,11 @@ export const AccountPanel = () => {
       <h2 className="panel__label" id="account-heading">
         // Account
       </h2>
+      {googleSignInFailed && account === null && (
+        <p role="alert" className="error">
+          Google sign-in didn’t complete. You can try again or sign in with email.
+        </p>
+      )}
       {passwordUpdated && (
         <p role="status" className="text-sm">
           {account === null
@@ -60,6 +66,7 @@ export const AccountPanel = () => {
       >
         {account === null && <SignInForm onForgotPassword={setRecoveryEmail} />}
       </PasswordResetRequestDialog>
+      {account === null && <GoogleSignInButton />}
       <RegistrationDialog
         mode={registrationMode}
         onModeChange={setRegistrationMode}

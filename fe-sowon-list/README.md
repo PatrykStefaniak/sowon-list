@@ -41,6 +41,10 @@ such as Mailpit on port 1025. The confirmation email opens
 password. The recovery email opens `http://localhost:5173/reset-password#token=…`
 and asks for a new password.
 
+For Google sign-in, open Vite at `http://localhost:5173` so it uses the same
+hostname as the default Spring callback. Configure the OAuth client and SPA
+return origin as described in the [Google sign-in API](../bc-sowon-list/API.md#google-sign-in).
+
 ## Production hosting
 
 `npm run build` writes a static frontend to `dist/`. Serve that directory and

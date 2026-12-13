@@ -147,6 +147,27 @@ afterEach(() => {
 });
 
 describe("Account access", () => {
+  it("offers Google sign-in via browser navigation without a provider check", async () => {
+    getAccount.mockImplementation(async () => new Response(null, { status: 401 }));
+    await renderPage();
+
+    expect(await screen.findByRole("link", { name: "Continue with Google" })).toHaveAttribute(
+      "href",
+      "/api/auth/oauth2/google",
+    );
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeVisible();
+    expect(postLogin).not.toHaveBeenCalled();
+  });
+
+  it("shows a Google return error without losing other URL fields or blocking password sign-in", async () => {
+    getAccount.mockImplementation(async () => new Response(null, { status: 401 }));
+    const router = await renderPage("/?googleSignIn=failed&q=game");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Google sign-in didn’t complete.");
+    expect(router.history.location.search).toBe("?q=game");
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
+    expect(screen.getByRole("link", { name: "Continue with Google" })).toBeVisible();
+  });
+
   it("keeps the saved wishlist hidden until login and explains why guests cannot add deals", async () => {
     const saved = JSON.stringify([{ ...deals[0], price: 10 }]);
     localStorage.setItem("sowon-wishlist", saved);
@@ -258,7 +279,7 @@ describe("Registration and email verification", () => {
       body: JSON.stringify({ email: account.email, password }),
     });
     expect(receipt.queryByLabelText("Password")).not.toBeInTheDocument();
-    expect(receipt.getByRole("status")).toHaveTextContent("If a confirmation email can be sent");
+    expect(receipt.getByRole("status")).toHaveTextContent(/check your inbox/i);
     const resend = receipt.getByRole("button", { name: "Resend confirmation email" });
     expect(resend).toBeDisabled();
     expect(receipt.getByRole("timer")).toHaveTextContent("2s");
@@ -348,7 +369,7 @@ describe("Password recovery", () => {
     expect(request.getByRole("textbox", { name: "Email" })).toHaveValue(account.email);
     fireEvent.click(request.getByRole("button", { name: "Send reset email" }));
     const receipt = within(await screen.findByRole("dialog", { name: "Check your inbox" }));
-    expect(receipt.getByRole("status")).toHaveTextContent("If a password reset email can be sent");
+    expect(receipt.getByRole("status")).toHaveTextContent(/password reset link/i);
     const resend = receipt.getByRole("button", { name: "Resend reset email" });
     expect(resend).toBeDisabled();
     expect(receipt.getByRole("timer")).toHaveTextContent("2s");

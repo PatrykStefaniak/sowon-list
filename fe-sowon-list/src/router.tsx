@@ -9,10 +9,17 @@ export const getRouter = (history: RouterHistory = createBrowserHistory()) => {
   const store = createAppStore();
   const { pathname, search, hash } = history.location;
   let emailLink = readAccountEmailLink(pathname, hash);
+  const searchParams = new URLSearchParams(search);
+  const googleSignInFailed = pathname === "/" && searchParams.get("googleSignIn") === "failed";
 
   if (emailLink) {
     // Keep the email token out of the router location and browser history.
     history.replace(`/${search}`);
+    history.flush();
+  } else if (googleSignInFailed) {
+    searchParams.delete("googleSignIn");
+    const remaining = searchParams.size ? `?${searchParams}` : "";
+    history.replace(`/${remaining}${hash}`);
     history.flush();
   }
 
@@ -25,7 +32,7 @@ export const getRouter = (history: RouterHistory = createBrowserHistory()) => {
   const router = createRouter({
     history,
     routeTree,
-    context: { queryClient, store, takeAccountEmailLink },
+    context: { queryClient, store, takeAccountEmailLink, googleSignInFailed },
     scrollRestoration: true,
     // Lets Query own freshness; set caching defaults on the QueryClient, not the router.
     defaultPreloadStaleTime: 0,
