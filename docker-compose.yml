@@ -10,5 +10,11 @@ services:
       - "5432:5432"
     volumes:
       - db_data:/var/lib/postgresql/data
+  mailpit:
+    image: axllent/mailpit
+    restart: unless-stopped
+    ports:
+      - "1025:1025"   # SMTP: where your app sends mail
+      - "8025:8025"   # web inbox: where you read it
 volumes:
   db_data:
