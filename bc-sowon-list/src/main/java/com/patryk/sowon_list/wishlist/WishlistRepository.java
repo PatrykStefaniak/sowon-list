@@ -58,6 +58,18 @@ class WishlistRepository {
                 .query(WishlistRepository::mapItem).optional();
     }
 
+    void deleteItem(long userId, ListingKey key) {
+        jdbc.sql("""
+                DELETE FROM wishlist_items w
+                USING listings l
+                JOIN games g ON g.id = l.game_id
+                JOIN stores s ON s.id = g.store_id
+                WHERE w.user_id = :user AND w.listing_id = l.id
+                    AND s.slug = :store AND g.store_product_id = :product AND l.region_code = :region
+                """).param("user", userId).param("store", key.storeId())
+                .param("product", key.productId()).param("region", key.region()).update();
+    }
+
     private static WishlistItem mapItem(ResultSet row, int rowNumber) throws SQLException {
         return new WishlistItem(row.getString("slug"), row.getString("store_product_id"),
                 row.getString("region_code"), row.getString("store_name"), row.getString("title"),
@@ -136,18 +148,24 @@ class WishlistRepository {
     }
 
     WishlistEntry addItem(long userId, long listingId, BigDecimal targetPrice) {
+        // The listing lock serializes adds; the membership lock makes the read safe against deletes and edits.
+        Optional<WishlistEntry> existing = jdbc.sql("""
+                SELECT target_price, added_at
+                FROM wishlist_items WHERE user_id = ? AND listing_id = ? FOR UPDATE
+                """).params(userId, listingId)
+                .query((row, number) -> new WishlistEntry(false, row.getBigDecimal("target_price"),
+                        row.getObject("added_at", OffsetDateTime.class))).optional();
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+
         return jdbc.sql("""
                 INSERT INTO wishlist_items (user_id, listing_id, target_price)
                 VALUES (:user, :listing, :target)
-                ON CONFLICT (user_id, listing_id) DO NOTHING
                 RETURNING target_price, added_at
                 """).param("user", userId).param("listing", listingId).param("target", targetPrice, Types.NUMERIC)
                 .query((row, number) -> new WishlistEntry(true, row.getBigDecimal("target_price"),
-                        row.getObject("added_at", OffsetDateTime.class))).optional().orElseGet(() -> jdbc.sql("""
-                        SELECT target_price, added_at FROM wishlist_items WHERE user_id = ? AND listing_id = ?
-                        """).params(userId, listingId)
-                        .query((row, number) -> new WishlistEntry(false, row.getBigDecimal("target_price"),
-                                row.getObject("added_at", OffsetDateTime.class))).single());
+                        row.getObject("added_at", OffsetDateTime.class))).single();
     }
 
     record WishlistItem(String storeId, String productId, String region, String storeName, String title,

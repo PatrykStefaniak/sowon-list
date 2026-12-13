@@ -18,6 +18,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -41,6 +42,9 @@ import tools.jackson.databind.annotation.JsonDeserialize;
 
 @RestController
 class WishlistController {
+    private static final String LISTING_ID_PATTERN = "[^\\x00]+";
+    private static final String REGION_CODE_PATTERN = "[A-Z]{2}";
+
     private final WishlistService wishlist;
     private final WishlistRepository items;
 
@@ -72,15 +76,27 @@ class WishlistController {
 
     @PatchMapping(path = "/api/wishlist/items", consumes = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<WishlistItem> updateTarget(@AuthenticationPrincipal AccountPrincipal account,
-            @RequestParam("storeId") @NotBlank @Pattern(regexp = "[^\\x00]+") String storeId,
-            @RequestParam("productId") @NotBlank @Pattern(regexp = "[^\\x00]+") String productId,
-            @RequestParam("region") @Pattern(regexp = "[A-Z]{2}") String region,
+            @RequestParam("storeId") @NotBlank @Pattern(regexp = LISTING_ID_PATTERN) String storeId,
+            @RequestParam("productId") @NotBlank @Pattern(regexp = LISTING_ID_PATTERN) String productId,
+            @RequestParam("region") @Pattern(regexp = REGION_CODE_PATTERN) String region,
             @Valid @RequestBody UpdateTargetRequest request) {
         if (account == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         }
         var item = wishlist.updateTarget(account, new ListingKey(storeId, productId, region), request.targetPrice());
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(item);
+    }
+
+    @DeleteMapping("/api/wishlist/items")
+    ResponseEntity<Void> delete(@AuthenticationPrincipal AccountPrincipal account,
+            @RequestParam("storeId") @NotBlank @Pattern(regexp = LISTING_ID_PATTERN) String storeId,
+            @RequestParam("productId") @NotBlank @Pattern(regexp = LISTING_ID_PATTERN) String productId,
+            @RequestParam("region") @Pattern(regexp = REGION_CODE_PATTERN) String region) {
+        if (account == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        }
+        wishlist.delete(account, new ListingKey(storeId, productId, region));
+        return ResponseEntity.noContent().build();
     }
 
     @ExceptionHandler(ResponseStatusException.class)

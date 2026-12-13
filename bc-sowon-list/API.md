@@ -171,8 +171,7 @@ responses as search. Honor `Retry-After` on a rate-limited `503`.
 
 The client can limit selection to 10 or send multiple batches; only individual
 requests are atomic. Don’t clear failed selections. Use `GET /api/wishlist/items`
-to reload the full wishlist. Deleting wishlist items and importing the
-browser-local wishlist are not supported yet.
+to reload the full wishlist. Importing the browser-local wishlist is not supported.
 
 ## `PATCH /api/wishlist/items`
 
@@ -203,6 +202,31 @@ does not contact CheapShark or other stores.
 - `403`: missing or invalid CSRF token.
 - `404`: the listing is not saved by this account, even if another account has it.
 
+## `DELETE /api/wishlist/items`
+
+Removes one saved listing from the signed-in account. Send the exact
+`storeId`, `productId`, and `region` as query parameters, encoded the same
+way as for PATCH:
+
+```text
+/api/wishlist/items?storeId=cheapshark%3A2&productId=12345&region=US
+```
+
+Send the session cookie and the CSRF header from `GET /api/auth/csrf`. No
+request body is needed. A valid key returns `204` with no body whether or not
+the account had saved the listing, so a failed network response can be retried.
+Missing or invalid keys return `400`. A signed-out request with a valid CSRF
+token returns `401`; a missing or invalid token returns `403`.
+
+Only the account's wishlist entry is removed. Other accounts' entries, the
+game, listing, and price history are unchanged, even if no one is tracking the
+listing afterward. Disabled sellers and unavailable listings can still be
+removed. This endpoint does not call any store or pricing provider.
+
+If adding and removing the same listing, wait for the first request before
+sending the second when order matters. An add processed after a remove can save
+the listing again.
+
 ## Password accounts
 
 The store catalog and deal search remain public. Authenticated requests use a
@@ -212,7 +236,7 @@ cookies) in deployment. Sessions expire after 30 minutes of inactivity.
 
 | Method and path | Request body | Result |
 |---|---|---|
-| `GET /api/auth/csrf` | — | `200` with `{ "headerName": "X-CSRF-TOKEN", "token": "…" }`. Keep the session cookie and send the token as the named header on POST requests. |
+| `GET /api/auth/csrf` | — | `200` with `{ "headerName": "X-CSRF-TOKEN", "token": "…" }`. Keep the session cookie and send the token as the named header on POST, PATCH, and DELETE requests. |
 | `POST /api/auth/register` | `{ "email": "…", "password": "…" }` | `202` with `{ "resendAfterSeconds": 60 }` on the first attempt. If allowed, stores a pending password hash and queues a confirmation email. Does not sign in. |
 | `POST /api/auth/verification/resend` | `{ "email": "…" }` | `202` with `resendAfterSeconds`. If allowed, sends a new link for the latest unexpired signup without changing its password or invalidating earlier links. |
 | `POST /api/auth/verify-email` | `{ "token": "…", "password": "…" }` | `201` with the account response below and a signed-in session. Use the password originally chosen at signup. Invalid, used, or expired links and incorrect passwords return `401`. |

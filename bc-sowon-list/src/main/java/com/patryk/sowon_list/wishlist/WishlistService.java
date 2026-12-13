@@ -59,6 +59,13 @@ class WishlistService {
         }));
     }
 
+    void delete(AccountPrincipal account, ListingKey key) {
+        transactions.executeWithoutResult(status -> {
+            requireCurrentAccount(account);
+            wishlist.deleteItem(account.id(), key);
+        });
+    }
+
     private Map<ListingKey, ResolvedItem> resolveDeals(List<AddItem> items) {
         Map<String, ObservedOffer> byDealId = new HashMap<>();
         Map<ListingKey, ResolvedItem> resolved = new LinkedHashMap<>();

@@ -382,6 +382,88 @@ class PasswordAccountsTests {
     }
 
     @Test
+    void removesOnlyTheSignedInAccountsWishlistItemAndPreservesPricingData() throws Exception {
+        var browser = new Browser();
+        String itemPath = WISHLIST_ITEMS + "?storeId=" + disabledWishlistStore + "&productId=game%2F123&region=";
+        assertThat(browser.delete(itemPath + "ES", browser.csrf()).statusCode()).isEqualTo(401);
+        assertThat(browser.post("/api/auth/register", credentials(email)).statusCode()).isEqualTo(202);
+        assertThat(browser.post("/api/auth/verify-email", confirmation(mailedToken(1), PASSWORD)).statusCode())
+                .isEqualTo(201);
+        assertThat(browser.delete(itemPath + "ES", null).statusCode()).isEqualTo(403);
+        var csrf = browser.csrf();
+        assertThat(browser.delete(WISHLIST_ITEMS, csrf).statusCode()).isEqualTo(400);
+        assertThat(browser.delete(itemPath + "es", csrf).statusCode()).isEqualTo(400);
+
+        jdbc.sql("INSERT INTO users (email, password_hash) VALUES (?, 'test')").param(otherWishlistEmail).update();
+        long gameId = createDisabledWishlistGame();
+        jdbc.sql("""
+                INSERT INTO listings (game_id, region_code, url, currency, current_price, is_available)
+                VALUES (?, 'ES', 'https://example.test/es/game', 'EUR', 12.99, false),
+                       (?, 'PL', 'https://example.test/pl/game', 'PLN', 49.99, true)
+                """).params(gameId, gameId).update();
+        jdbc.sql("""
+                INSERT INTO price_history (listing_id, price, currency)
+                SELECT id, current_price, currency FROM listings WHERE game_id = ?
+                """).param(gameId).update();
+        jdbc.sql("""
+                INSERT INTO wishlist_items (user_id, listing_id, target_price)
+                SELECT u.id, l.id, 9.00 FROM users u, listings l
+                WHERE l.game_id = ? AND (u.email = ? OR (u.email = ? AND l.region_code = 'ES'))
+                """).params(gameId, email, otherWishlistEmail).update();
+
+        var removed = browser.delete(itemPath + "ES", csrf);
+        assertThat(removed.statusCode()).isEqualTo(204);
+        assertThat(removed.body()).isEmpty();
+        assertThat(browser.delete(itemPath + "ES", csrf).statusCode()).isEqualTo(204);
+        var remaining = json.readTree(browser.get(WISHLIST_ITEMS).body()).get("items");
+        assertThat(remaining.size()).isEqualTo(1);
+        assertThat(remaining.get(0).get("region").asString()).isEqualTo("PL");
+        assertThat(browser.delete(itemPath + "PL", csrf).statusCode()).isEqualTo(204);
+        assertThat(json.readTree(browser.get(WISHLIST_ITEMS).body()).get("items").size()).isZero();
+        assertThat(browser.patch(itemPath + "ES", "{\"targetPrice\":8.25}", csrf).statusCode()).isEqualTo(404);
+
+        assertThat(jdbc.sql("""
+                SELECT w.target_price FROM wishlist_items w JOIN users u ON u.id = w.user_id WHERE u.email = ?
+                """).param(otherWishlistEmail).query(BigDecimal.class).list()).containsExactly(new BigDecimal("9.00"));
+        assertThat(jdbc.sql("""
+                SELECT l.region_code, l.current_price, p.price FROM games g
+                JOIN listings l ON l.game_id = g.id JOIN price_history p ON p.listing_id = l.id
+                WHERE g.id = ? ORDER BY l.region_code
+                """).param(gameId).query((row, number) ->
+                        row.getString(1) + "/" + row.getBigDecimal(2) + "/" + row.getBigDecimal(3)).list())
+                .containsExactly("ES/12.99/12.99", "PL/49.99/49.99");
+        verifyNoInteractions(cheapShark, cheapSharkCatalog);
+    }
+
+    @Test
+    void canAddAndDeleteTheSameListingConcurrently() throws Exception {
+        var browser = new Browser();
+        signInForWishlist(browser);
+        String productId = String.valueOf(UUID.randomUUID().getLeastSignificantBits() & Long.MAX_VALUE);
+        when(cheapShark.lookupDeal("offer")).thenReturn(new DealOffer("2", productId, email, BigDecimal.TEN, null, null));
+        String add = """
+                {"items":[{"storeId":"cheapshark:2","dealId":"offer","region":"US","targetPrice":%s}]}
+                """;
+        String deletePath = WISHLIST_ITEMS + "?storeId=cheapshark%3A2&productId=" + productId + "&region=US";
+        assertThat(browser.post(WISHLIST_ITEMS, add.formatted("4.00")).statusCode()).isEqualTo(201);
+
+        var csrf = browser.csrf();
+        var deletion = browser.deleteAsync(deletePath, csrf);
+        var addition = browser.postAsync(WISHLIST_ITEMS, add.formatted("6.00"), csrf);
+        assertThat(deletion.get(10, TimeUnit.SECONDS).statusCode()).isEqualTo(204);
+        var result = addition.get(10, TimeUnit.SECONDS);
+        assertThat(result.statusCode()).isIn(201, 409);
+
+        var items = json.readTree(browser.get(WISHLIST_ITEMS).body()).get("items");
+        if (result.statusCode() == 201) {
+            assertThat(items.size()).isEqualTo(1);
+            assertThat(items.get(0).get("targetPrice").decimalValue()).isEqualByComparingTo("6.00");
+        } else {
+            assertThat(items.size()).isZero();
+        }
+    }
+
+    @Test
     void savesSeparateSellerListingsAndReusesThemOnRetry() throws Exception {
         var browser = new Browser();
         assertThat(browser.post(WISHLIST_ITEMS, "{}").statusCode()).isEqualTo(401);
@@ -588,6 +670,14 @@ class PasswordAccountsTests {
             return http.send(request(path).GET().build(), HttpResponse.BodyHandlers.ofString());
         }
 
+        private HttpResponse<String> delete(String path, Csrf csrf) throws Exception {
+            return http.send(deleteRequest(path, csrf).build(), HttpResponse.BodyHandlers.ofString());
+        }
+
+        private CompletableFuture<HttpResponse<String>> deleteAsync(String path, Csrf csrf) {
+            return http.sendAsync(deleteRequest(path, csrf).build(), HttpResponse.BodyHandlers.ofString());
+        }
+
         private HttpResponse<String> patch(String path, String body, Csrf csrf) throws Exception {
             var patch = request(path).header("Content-Type", "application/json")
                     .method("PATCH", HttpRequest.BodyPublishers.ofString(body));
@@ -602,14 +692,19 @@ class PasswordAccountsTests {
         }
 
         private HttpResponse<String> deleteAccount(Csrf csrf, String expectedAccount) throws Exception {
-            var deletion = request(DELETE_ACCOUNT).DELETE();
-            if (csrf != null) {
-                deletion.header(csrf.headerName(), csrf.token());
-            }
+            var deletion = deleteRequest(DELETE_ACCOUNT, csrf);
             if (expectedAccount != null) {
                 deletion.header("X-Expected-Account", expectedAccount);
             }
             return http.send(deletion.build(), HttpResponse.BodyHandlers.ofString());
+        }
+
+        private HttpRequest.Builder deleteRequest(String path, Csrf csrf) {
+            var deletion = request(path).DELETE();
+            if (csrf != null) {
+                deletion.header(csrf.headerName(), csrf.token());
+            }
+            return deletion;
         }
 
         private HttpResponse<String> post(String path, String body) throws Exception {
