@@ -27,6 +27,7 @@ export const Route = createRootRouteWithContext<{
   store: AppStore;
   takeAccountEmailLink: () => AccountEmailLink | undefined;
   googleSignInFailed: boolean;
+  googleDeletionAccountId: string | undefined;
 }>()({
   component: RootComponent,
   notFoundComponent: NotFoundPage,

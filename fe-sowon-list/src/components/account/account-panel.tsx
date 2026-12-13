@@ -4,6 +4,7 @@ import { Button } from "@/components/common/button";
 import { useSession } from "@/hooks/use-session";
 import type { AccountEmailLink } from "@/lib/account-email-link";
 import { GoogleSignInButton } from "./google-sign-in-button";
+import { ManageAccountDialog } from "./manage-account-dialog";
 import { PasswordResetConfirmDialog } from "./password-reset-confirm-dialog";
 import { PasswordResetRequestDialog } from "./password-reset-request-dialog";
 import { RegistrationDialog, type RegistrationMode } from "./registration-dialog";
@@ -12,7 +13,11 @@ import { VerifyEmailDialog } from "./verify-email-dialog";
 
 export const AccountPanel = () => {
   const { account, retry } = useSession();
-  const { takeAccountEmailLink, googleSignInFailed } = useRouteContext({ from: "__root__" });
+  const { takeAccountEmailLink, googleSignInFailed, googleDeletionAccountId } = useRouteContext({
+    from: "__root__",
+  });
+  const [deleteTarget, setDeleteTarget] = useState(googleDeletionAccountId);
+  const [accountNotice, setAccountNotice] = useState<string>();
   const [registrationMode, setRegistrationMode] = useState<RegistrationMode>(null);
   const [emailLink, setEmailLink] = useState<AccountEmailLink>();
   const [recoveryOpen, setRecoveryOpen] = useState(false);
@@ -31,9 +36,21 @@ export const AccountPanel = () => {
       <h2 className="panel__label" id="account-heading">
         // Account
       </h2>
-      {googleSignInFailed && account === null && (
+      {googleSignInFailed && account !== undefined && (
         <p role="alert" className="error">
-          Google sign-in didn’t complete. You can try again or sign in with email.
+          {account
+            ? "Google sign-in didn’t complete. You can try again from account settings."
+            : "Google sign-in didn’t complete. You can try again or sign in with email."}
+        </p>
+      )}
+      {deleteTarget && account && deleteTarget !== account.accountId && (
+        <p role="alert" className="error">
+          You signed in to a different account. No account was deleted.
+        </p>
+      )}
+      {accountNotice && (
+        <p role="status" className="text-sm">
+          {accountNotice}
         </p>
       )}
       {passwordUpdated && (
@@ -57,7 +74,18 @@ export const AccountPanel = () => {
           Checking your session…
         </p>
       ) : account ? (
-        <p className="wrap-anywhere">{account.email}</p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="min-w-0 wrap-anywhere">{account.email}</p>
+          <ManageAccountDialog
+            key={account.accountId}
+            account={account}
+            resumeDeletion={deleteTarget === account.accountId}
+            onFlowEnd={(message) => {
+              setDeleteTarget(undefined);
+              setAccountNotice(message);
+            }}
+          />
+        </div>
       ) : null}
       <PasswordResetRequestDialog
         open={recoveryOpen}

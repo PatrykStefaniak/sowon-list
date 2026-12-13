@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Account } from "@/lib/auth-api";
 import type { Deal } from "@/lib/deals-api";
 import type { CatalogSnapshot } from "@/lib/store-catalog";
 import { getRouter } from "@/router";
@@ -16,7 +17,13 @@ const postResend = vi.fn<(options?: RequestInit) => Promise<Response>>();
 const postVerify = vi.fn<(options?: RequestInit) => Promise<Response>>();
 const postResetRequest = vi.fn<(options?: RequestInit) => Promise<Response>>();
 const postResetConfirm = vi.fn<(options?: RequestInit) => Promise<Response>>();
-const account = { email: "player@example.com" };
+const postLogout = vi.fn<(options?: RequestInit) => Promise<Response>>();
+const deleteUser = vi.fn<(options?: RequestInit) => Promise<Response>>();
+const account: Account = {
+  email: "player@example.com",
+  accountId: "123",
+  signInMethod: "password",
+};
 
 const expectSearch = (title: string, storeIds: string[]) => {
   const url = searchDeals.mock.lastCall?.[0];
@@ -96,6 +103,7 @@ const renderPage = async (location = "/") => {
 };
 beforeEach(() => {
   localStorage.clear();
+  sessionStorage.clear();
   getAccount.mockReset().mockImplementation(async () => Response.json(account));
   postLogin.mockReset().mockImplementation(async () => Response.json(account));
   postRegister
@@ -109,6 +117,8 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation(async () => Response.json({ resendAfterSeconds: 2 }, { status: 202 }));
   postResetConfirm.mockReset().mockImplementation(async () => new Response(null, { status: 204 }));
+  postLogout.mockReset().mockImplementation(async () => new Response(null, { status: 204 }));
+  deleteUser.mockReset().mockImplementation(async () => new Response(null, { status: 204 }));
   getStores.mockReset().mockImplementation(async () => storeResponse(stores));
   searchDeals.mockReset().mockImplementation(async () =>
     Response.json({
@@ -122,6 +132,8 @@ beforeEach(() => {
       return Response.json({ headerName: "X-Test-Csrf", token: "session-csrf" });
     }
     if (path === "/api/auth/login") return postLogin(options);
+    if (path === "/api/auth/logout") return postLogout(options);
+    if (path === "/api/users/me") return deleteUser(options);
     if (path === "/api/auth/register") return postRegister(options);
     if (path === "/api/auth/verification/resend") return postResend(options);
     if (path === "/api/auth/verify-email") return postVerify(options);
@@ -242,6 +254,128 @@ describe("Account access", () => {
     expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
     expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
   });
+});
+
+describe("Account management", () => {
+  const openSettings = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: "Manage account" }));
+    return within(await screen.findByRole("dialog", { name: "Manage account" }));
+  };
+
+  const openDelete = async () => {
+    const settings = await openSettings();
+    fireEvent.click(settings.getByRole("button", { name: "Delete account" }));
+    return within(await screen.findByRole("alertdialog", { name: "Delete account?" }));
+  };
+
+  it("logs out with CSRF and leaves the browser’s saved wishlist unchanged", async () => {
+    const saved = JSON.stringify([{ ...deals[0], price: 10 }]);
+    localStorage.setItem("sowon-wishlist", saved);
+    await renderPage();
+    const settings = await openSettings();
+    expect(settings.getByRole("switch", { name: "Notifications" })).toBeDisabled();
+    fireEvent.click(settings.getByRole("button", { name: "Log out" }));
+
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeVisible();
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+    expect(postLogout).toHaveBeenLastCalledWith({
+      method: "POST",
+      headers: { Accept: "application/json", "X-Test-Csrf": "session-csrf" },
+    });
+    expect(localStorage.getItem("sowon-wishlist")).toBe(saved);
+  });
+
+  it("requires a fresh password sign-in and a second confirmation before deletion", async () => {
+    deleteUser.mockResolvedValueOnce(
+      Response.json({ code: "reauthentication_required" }, { status: 403 }),
+    );
+    postLogin.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    await renderPage();
+    const confirmation = await openDelete();
+    expect(confirmation.getByText(new RegExp(account.email))).toBeVisible();
+    expect(deleteUser).not.toHaveBeenCalled();
+    fireEvent.click(confirmation.getByRole("button", { name: "Permanently delete account" }));
+    const reauth = within(await screen.findByRole("dialog", { name: "Sign in again" }));
+    const password = " the original password ";
+    fireEvent.change(reauth.getByLabelText("Password"), { target: { value: password } });
+    const signInAgain = reauth.getByRole("button", { name: "Sign in again" });
+    fireEvent.click(signInAgain);
+    expect(await reauth.findByRole("alert")).toHaveTextContent(
+      "Could not sign in with that password.",
+    );
+    fireEvent.click(signInAgain);
+    const secondConfirmation = within(
+      await screen.findByRole("alertdialog", { name: "Delete account?" }),
+    );
+    expect(deleteUser).toHaveBeenCalledTimes(1);
+    expect(postLogin).toHaveBeenLastCalledWith(
+      expect.objectContaining({ body: JSON.stringify({ email: account.email, password }) }),
+    );
+    fireEvent.click(secondConfirmation.getByRole("button", { name: "Permanently delete account" }));
+
+    expect(await screen.findByText("Account deleted.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeVisible();
+    expect(deleteUser).toHaveBeenLastCalledWith({
+      method: "DELETE",
+      headers: {
+        Accept: "application/json",
+        "X-Expected-Account": account.accountId,
+        "X-Test-Csrf": "session-csrf",
+      },
+    });
+  });
+
+  it("keeps a plain CSRF failure on the confirmation dialog", async () => {
+    deleteUser.mockResolvedValueOnce(new Response(null, { status: 403 }));
+    await renderPage();
+    const confirmation = await openDelete();
+    fireEvent.click(confirmation.getByRole("button", { name: "Permanently delete account" }));
+    expect(await confirmation.findByRole("alert")).toHaveTextContent(
+      "Could not verify this request.",
+    );
+    expect(screen.queryByRole("dialog", { name: "Sign in again" })).not.toBeInTheDocument();
+  });
+
+  it.each([true, false])(
+    "resumes Google deletion only for the same account (same account: %s)",
+    async (sameAccount) => {
+      const googleAccount: Account = { ...account, signInMethod: "google" };
+      getAccount.mockImplementation(async () => Response.json(googleAccount));
+      deleteUser.mockResolvedValueOnce(
+        Response.json({ code: "reauthentication_required" }, { status: 403 }),
+      );
+      await renderPage();
+      const confirmation = await openDelete();
+      fireEvent.click(confirmation.getByRole("button", { name: "Permanently delete account" }));
+      const reauth = within(await screen.findByRole("dialog", { name: "Sign in again" }));
+      expect(reauth.queryByLabelText("Password")).not.toBeInTheDocument();
+      const link = reauth.getByRole("link", { name: "Continue with Google" });
+      expect(link).toHaveAttribute("href", "/api/auth/oauth2/google");
+      link.addEventListener("click", (event) => event.preventDefault(), { once: true });
+      fireEvent.click(link);
+
+      cleanup();
+      client.clear();
+      if (!sameAccount) {
+        getAccount.mockImplementation(async () =>
+          Response.json({ ...googleAccount, accountId: "456", email: "different@example.com" }),
+        );
+      }
+      const router = await renderPage("/?googleSignIn=success");
+      expect(router.history.location.href).toBe("/");
+      if (sameAccount) {
+        const resumed = within(await screen.findByRole("alertdialog", { name: "Delete account?" }));
+        expect(deleteUser).toHaveBeenCalledTimes(1);
+        fireEvent.click(resumed.getByRole("button", { name: "Permanently delete account" }));
+        expect(await screen.findByText("Account deleted.")).toBeVisible();
+        expect(deleteUser).toHaveBeenCalledTimes(2);
+      } else {
+        expect(await screen.findByRole("alert")).toHaveTextContent("No account was deleted.");
+        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+        expect(deleteUser).toHaveBeenCalledTimes(1);
+      }
+    },
+  );
 });
 
 describe("Registration and email verification", () => {

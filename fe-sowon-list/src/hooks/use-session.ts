@@ -20,7 +20,7 @@ export const useSessionActions = () => {
   const queryClient = useQueryClient();
 
   return {
-    setAccount: async (account: Account) => {
+    setAccount: async (account: Account | null) => {
       await queryClient.cancelQueries({ queryKey: sessionKey });
       queryClient.setQueryData(sessionKey, account);
     },

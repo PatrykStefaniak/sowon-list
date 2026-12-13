@@ -1,8 +1,13 @@
 import { z } from "zod";
 
-const accountSchema = z.object({ email: z.string() });
+const accountSchema = z.object({
+  email: z.string(),
+  accountId: z.string(),
+  signInMethod: z.enum(["password", "google"]),
+});
 const csrfSchema = z.object({ headerName: z.string(), token: z.string() });
 const emailRequestSchema = z.object({ resendAfterSeconds: z.int().nonnegative() });
+const authErrorSchema = z.object({ code: z.string() });
 
 export type Account = z.infer<typeof accountSchema>;
 
@@ -19,24 +24,36 @@ export const getCurrentAccount = async (signal: AbortSignal): Promise<Account | 
 };
 
 export class AuthRequestError extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    readonly code?: string,
+  ) {
     super("Account request failed.");
   }
 }
 
-const postAuth = async (path: string, body: Record<string, string>) => {
+const requestWithCsrf = async (
+  path: string,
+  options: RequestInit & { headers?: Record<string, string> },
+) => {
   const csrfResponse = await fetch("/api/auth/csrf", authReadOptions);
   if (!csrfResponse.ok) throw new Error("Could not get a CSRF token.");
   const { headerName, token } = csrfSchema.parse(await csrfResponse.json());
 
-  const response = await fetch(`/api/auth/${path}`, {
-    method: "POST",
+  return fetch(path, {
+    ...options,
     headers: {
       Accept: "application/json",
-      "Content-Type": "application/json",
+      ...options.headers,
       [headerName]: token,
     },
-    body: JSON.stringify(body),
+  });
+};
+
+const postAuth = async (path: string, body?: Record<string, string>) => {
+  const response = await requestWithCsrf(`/api/auth/${path}`, {
+    method: "POST",
+    ...(body && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
   });
   if (!response.ok) throw new AuthRequestError(response.status);
   return response;
@@ -62,4 +79,23 @@ export const requestPasswordReset = async (email: string) =>
 
 export const confirmPasswordReset = async (token: string, newPassword: string): Promise<void> => {
   await postAuth("password-reset/confirm", { token, newPassword });
+};
+
+export const logOut = async (): Promise<void> => {
+  await postAuth("logout");
+};
+
+export const deleteAccount = async (accountId: string): Promise<void> => {
+  const response = await requestWithCsrf("/api/users/me", {
+    method: "DELETE",
+    headers: { "X-Expected-Account": accountId },
+  });
+  if (response.ok) return;
+
+  const body: unknown =
+    response.status === 403 || response.status === 409
+      ? await response.json().catch(() => undefined)
+      : undefined;
+  const parsed = authErrorSchema.safeParse(body);
+  throw new AuthRequestError(response.status, parsed.data?.code);
 };
