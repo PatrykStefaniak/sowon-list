@@ -35,11 +35,17 @@ The app can show a cached copy of both groups while refreshing or if the
 request fails.
 Wishlist data still uses the browser's `sowon-wishlist` localStorage key.
 
+For local signup testing, run an SMTP capture service such as Mailpit on port 1025. Open the confirmation email at its frontend URL (default:
+`http://localhost:5173/verify-email#token=…`) and use the original signup password.
+
 ## Production hosting
 
 `npm run build` writes a static frontend to `dist/`. Serve that directory and
 forward `/api/*` to Spring from the same public origin, preserving the path and
 query string. Route API requests before any frontend fallback to `index.html`.
+Serve `index.html` for direct visits to `/verify-email` so email links can open
+the confirmation dialog. Set `SOWON_AUTH_VERIFICATION_URL` on Spring to the
+frontend's public verification URL, without a fragment.
 The Vite proxy is for local development and preview; no frontend server is
 required in production.
 

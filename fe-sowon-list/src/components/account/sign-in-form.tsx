@@ -2,14 +2,14 @@ import { useState, type SubmitEvent } from "react";
 import { Button } from "@/components/common/button";
 import { Input } from "@/components/common/input";
 import { Label } from "@/components/common/label";
-import { signIn, SignInError, type Account } from "@/lib/auth-api";
+import { signIn, AuthRequestError, type Account } from "@/lib/auth-api";
 
 type SignInFormProps = {
   onSignIn: (account: Account) => Promise<void>;
 };
 
 const signInMessage = (error: unknown) => {
-  const status = error instanceof SignInError ? error.status : undefined;
+  const status = error instanceof AuthRequestError ? error.status : undefined;
   switch (status) {
     case 400:
       return "Check your email address and password.";

@@ -1,17 +1,19 @@
-import { focusManager, QueryClient } from "@tanstack/react-query";
+import { focusManager, type QueryClient } from "@tanstack/react-query";
 import { StrictMode } from "react";
-import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
+import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Deal } from "@/lib/deals-api";
 import type { CatalogSnapshot } from "@/lib/store-catalog";
-import { routeTree } from "@/routeTree.gen";
-import { createAppStore } from "@/stores/store";
+import { getRouter } from "@/router";
 
 const getStores = vi.fn<() => Promise<Response>>();
 const searchDeals = vi.fn<(url: URL) => Promise<Response>>();
 const getAccount = vi.fn<() => Promise<Response>>();
 const postLogin = vi.fn<(options?: RequestInit) => Promise<Response>>();
+const postRegister = vi.fn<(options?: RequestInit) => Promise<Response>>();
+const postResend = vi.fn<(options?: RequestInit) => Promise<Response>>();
+const postVerify = vi.fn<(options?: RequestInit) => Promise<Response>>();
 const account = { email: "player@example.com" };
 
 const expectSearch = (title: string, storeIds: string[]) => {
@@ -78,12 +80,8 @@ const storeResponse = ({ usCatalogStatus, ...catalog }: CatalogSnapshot) =>
 
 let client: QueryClient;
 const renderPage = async (location = "/") => {
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createRouter({
-    routeTree,
-    context: { queryClient: client, store: createAppStore() },
-    history: createMemoryHistory({ initialEntries: [location] }),
-  });
+  const router = getRouter(createMemoryHistory({ initialEntries: [location] }));
+  client = router.options.context.queryClient;
   await router.load();
   await act(async () => {
     render(
@@ -98,6 +96,13 @@ beforeEach(() => {
   localStorage.clear();
   getAccount.mockReset().mockImplementation(async () => Response.json(account));
   postLogin.mockReset().mockImplementation(async () => Response.json(account));
+  postRegister
+    .mockReset()
+    .mockImplementation(async () => Response.json({ resendAfterSeconds: 2 }, { status: 202 }));
+  postResend
+    .mockReset()
+    .mockImplementation(async () => Response.json({ resendAfterSeconds: 300 }, { status: 202 }));
+  postVerify.mockReset().mockImplementation(async () => Response.json(account, { status: 201 }));
   getStores.mockReset().mockImplementation(async () => storeResponse(stores));
   searchDeals.mockReset().mockImplementation(async () =>
     Response.json({
@@ -111,6 +116,9 @@ beforeEach(() => {
       return Response.json({ headerName: "X-Test-Csrf", token: "session-csrf" });
     }
     if (path === "/api/auth/login") return postLogin(options);
+    if (path === "/api/auth/register") return postRegister(options);
+    if (path === "/api/auth/verification/resend") return postResend(options);
+    if (path === "/api/auth/verify-email") return postVerify(options);
     if (path === "/api/stores") return getStores();
     if (path.startsWith("/api/deals/search?")) {
       // StrictMode can cancel a query before it reaches the server.
@@ -125,6 +133,7 @@ afterEach(() => {
   cleanup();
   client?.clear();
   focusManager.setFocused(undefined);
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -203,6 +212,118 @@ describe("Account access", () => {
     });
     expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
     expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+  });
+});
+
+describe("Registration and email verification", () => {
+  it("registers matching passwords and resends only after the server’s cooldown", async () => {
+    getAccount.mockImplementation(async () => new Response(null, { status: 401 }));
+    await renderPage();
+    const trigger = await screen.findByRole("button", { name: "Register" });
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    fireEvent.click(trigger);
+    const dialog = within(screen.getByRole("dialog", { name: "Register" }));
+    const password = " a registration password ";
+    const repeat = dialog.getByLabelText("Repeat password");
+    const submit = dialog.getByRole("button", { name: "Register" });
+    fireEvent.change(dialog.getByRole("textbox", { name: "Email" }), {
+      target: { value: account.email },
+    });
+    fireEvent.change(dialog.getByLabelText("Password", { exact: true }), {
+      target: { value: password },
+    });
+    fireEvent.change(repeat, { target: { value: "not the same password" } });
+    fireEvent.click(submit);
+    expect(dialog.getByRole("alert")).toHaveTextContent("The passwords don’t match.");
+    expect(postRegister).not.toHaveBeenCalled();
+
+    fireEvent.change(repeat, { target: { value: password } });
+    fireEvent.click(submit);
+    const receipt = within(await screen.findByRole("dialog", { name: "Check your inbox" }));
+    expect(postRegister).toHaveBeenLastCalledWith({
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "X-Test-Csrf": "session-csrf",
+      },
+      body: JSON.stringify({ email: account.email, password }),
+    });
+    expect(receipt.queryByLabelText("Password")).not.toBeInTheDocument();
+    expect(receipt.getByRole("status")).toHaveTextContent("If a confirmation email can be sent");
+    const resend = receipt.getByRole("button", { name: "Resend confirmation email" });
+    expect(resend).toBeDisabled();
+    expect(receipt.getByRole("timer")).toHaveTextContent("2s");
+    fireEvent.click(resend);
+    expect(postResend).not.toHaveBeenCalled();
+
+    fireEvent.click(receipt.getByRole("button", { name: "Close" }));
+    await act(async () => vi.advanceTimersByTime(1000));
+    fireEvent.click(trigger);
+    const reopened = within(await screen.findByRole("dialog", { name: "Check your inbox" }));
+    expect(reopened.getByRole("timer")).toHaveTextContent("1s");
+    await act(async () => vi.advanceTimersByTime(1000));
+    const enabledResend = reopened.getByRole("button", { name: "Resend confirmation email" });
+    expect(enabledResend).toBeEnabled();
+    fireEvent.click(enabledResend);
+    await waitFor(() => expect(reopened.getByRole("timer")).toHaveTextContent("5m 0s"));
+    expect(postResend).toHaveBeenLastCalledWith(
+      expect.objectContaining({ body: JSON.stringify({ email: account.email }) }),
+    );
+    fireEvent.click(reopened.getByRole("button", { name: "Close" }));
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeVisible();
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+  });
+
+  it("opens a scrubbed verification link without a request, then signs in on confirmation", async () => {
+    getAccount.mockImplementation(async () => new Response(null, { status: 401 }));
+    postVerify.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    const token = "a".repeat(43);
+    const router = await renderPage(`/verify-email#token=${token}`);
+    const dialog = within(await screen.findByRole("dialog", { name: "Confirm your email" }));
+    expect(router.history.location.href).toBe("/");
+    expect(postVerify).not.toHaveBeenCalled();
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+    const password = " original password ";
+    fireEvent.change(dialog.getByLabelText("Password"), { target: { value: password } });
+    const submit = dialog.getByRole("button", { name: "Confirm and sign in" });
+
+    fireEvent.click(submit);
+    expect(await dialog.findByRole("alert")).toHaveTextContent("Could not confirm your email.");
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+    fireEvent.click(submit);
+    expect(await screen.findByText(account.email)).toBeVisible();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("complementary")).toBeInTheDocument();
+    expect(postVerify).toHaveBeenLastCalledWith({
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "X-Test-Csrf": "session-csrf",
+      },
+      body: JSON.stringify({ token, password }),
+    });
+  });
+
+  it("lets a user request a replacement for a malformed link without registering again", async () => {
+    getAccount.mockImplementation(async () => new Response(null, { status: 401 }));
+    await renderPage("/verify-email#token=incomplete");
+    const invalid = within(await screen.findByRole("dialog", { name: "Confirm your email" }));
+    expect(invalid.getByText("This confirmation link is incomplete or invalid.")).toBeVisible();
+    expect(invalid.queryByLabelText("Password")).not.toBeInTheDocument();
+    fireEvent.click(invalid.getByRole("button", { name: "Request another confirmation email" }));
+    const resend = within(await screen.findByRole("dialog", { name: "Resend confirmation email" }));
+    fireEvent.change(resend.getByRole("textbox", { name: "Email" }), {
+      target: { value: account.email },
+    });
+    fireEvent.click(resend.getByRole("button", { name: "Resend confirmation email" }));
+    expect(await screen.findByRole("dialog", { name: "Check your inbox" })).toBeVisible();
+    expect(postResend).toHaveBeenCalledWith(
+      expect.objectContaining({ body: JSON.stringify({ email: account.email }) }),
+    );
+    expect(postRegister).not.toHaveBeenCalled();
+    expect(postVerify).not.toHaveBeenCalled();
   });
 });
 

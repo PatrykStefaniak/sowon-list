@@ -31,6 +31,7 @@ export const WishlistPage = () => {
   };
 
   const { q, stores = [] } = homeRoute.useSearch();
+  const { takeVerificationToken } = homeRoute.useRouteContext();
   const identity = getSearchIdentity(q, stores);
   useEffect(() => {
     store.dispatch(searchUiSlice.actions.searchChanged(identity));
@@ -59,6 +60,7 @@ export const WishlistPage = () => {
               session.isError && !session.isFetching ? () => void session.refetch() : undefined
             }
             onSignIn={onSignIn}
+            takeVerificationToken={takeVerificationToken}
           />
           {signedIn && <WishlistPanel />}
         </div>

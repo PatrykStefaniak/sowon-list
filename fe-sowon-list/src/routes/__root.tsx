@@ -21,7 +21,11 @@ const RootComponent = () => {
   );
 };
 
-export const Route = createRootRouteWithContext<{ queryClient: QueryClient; store: AppStore }>()({
+export const Route = createRootRouteWithContext<{
+  queryClient: QueryClient;
+  store: AppStore;
+  takeVerificationToken: () => string | null | undefined;
+}>()({
   component: RootComponent,
   notFoundComponent: NotFoundPage,
   errorComponent: ErrorPage,
