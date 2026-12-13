@@ -9,6 +9,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.patryk.sowon_list.auth.PasswordAccounts.AccountPrincipal;
@@ -26,7 +27,11 @@ class UserController {
 
     @DeleteMapping("/api/users/me")
     ResponseEntity<DeletionError> deleteAccount(@AuthenticationPrincipal AccountPrincipal account,
-            Authentication authentication, HttpServletRequest request, HttpServletResponse response) {
+            Authentication authentication, HttpServletRequest request, HttpServletResponse response,
+            @RequestHeader(name = "X-Expected-Account", required = false) String expectedAccount) {
+        if (expectedAccount != null && !expectedAccount.equals(Long.toString(account.id()))) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(new DeletionError("account_changed"));
+        }
         if (!sessions.isRecent(authentication)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(new DeletionError("reauthentication_required"));
         }

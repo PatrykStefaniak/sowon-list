@@ -94,10 +94,14 @@ class GoogleSignInTests {
         String oldCookie = browser.sessionCookie();
         var callback = browser.signIn(gmail, true, null);
         assertThat(callback.statusCode()).isIn(302, 303);
-        assertThat(callback.headers().firstValue("Location")).contains(FRONTEND_HOME);
+        assertThat(callback.headers().firstValue("Location")).contains(FRONTEND_HOME + "?googleSignIn=success");
         assertThat(callback.headers().firstValue("Referrer-Policy")).contains("no-referrer");
         assertThat(browser.sessionCookie()).isNotEqualTo(oldCookie);
-        assertThat(browser.get("/api/auth/me").body()).contains(gmail);
+        var account = json.readTree(browser.get("/api/auth/me").body());
+        assertThat(account.get("email").asString()).isEqualTo(gmail);
+        assertThat(account.get("signInMethod").asString()).isEqualTo("google");
+        String accountId = account.get("accountId").asString();
+        assertThat(accountId).isNotBlank();
         assertThat(browser.post("/api/auth/logout", "", oldCsrf).statusCode()).isEqualTo(403);
         assertThat(jdbc.sql("SELECT count(*) FROM pending_signups WHERE email = ?").param(gmail)
                 .query(Integer.class).single()).isZero();
@@ -109,7 +113,9 @@ class GoogleSignInTests {
         assertThat(browser.post("/api/auth/logout", "", browser.csrf()).statusCode()).isEqualTo(204);
         assertThat(browser.get("/api/auth/me").statusCode()).isEqualTo(401);
         assertThat(browser.signIn(workspaceEmail, true, "example.test").statusCode()).isIn(302, 303);
-        assertThat(browser.get("/api/auth/me").body()).contains(gmail).doesNotContain(workspaceEmail);
+        var reauthenticated = json.readTree(browser.get("/api/auth/me").body());
+        assertThat(reauthenticated.get("email").asString()).isEqualTo(gmail);
+        assertThat(reauthenticated.get("accountId").asString()).isEqualTo(accountId);
         assertThat(browser.post("/api/auth/login", credentials(), browser.csrf()).statusCode()).isEqualTo(401);
         assertThat(browser.post("/api/auth/password-reset/request", "{\"email\":\"%s\"}".formatted(gmail),
                 browser.csrf()).statusCode()).isEqualTo(202);

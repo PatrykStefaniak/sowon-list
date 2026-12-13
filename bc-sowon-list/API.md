@@ -60,6 +60,47 @@ returns an error instead of an empty successful result: HTTP 502 for upstream
 failure or bad data, 504 for timeouts, or 503 with `Retry-After` during an upstream
 rate-limit cooldown.
 
+## `GET /api/wishlist/items`
+
+Use this endpoint to load the signed-in account's full wishlist. Send a
+same-origin request with the session cookie; no query parameters, request body,
+or CSRF token are needed. Returns `401` if signed out and `200` with
+`Cache-Control: no-store` on success. Items are ordered newest first, with a
+stable order for ties. An empty wishlist returns `{ "items": [] }`.
+
+```json
+{
+  "items": [
+    {
+      "storeId": "cheapshark:2",
+      "productId": "12345",
+      "region": "US",
+      "storeName": "GamersGate",
+      "title": "Example Game",
+      "coverUrl": null,
+      "url": "https://www.cheapshark.com/redirect?dealID=example%3D",
+      "currency": "USD",
+      "currentPrice": 12.99,
+      "targetPrice": null,
+      "isAvailable": true,
+      "lastCheckedAt": "2026-12-13T18:59:58Z",
+      "addedAt": "2026-12-13T19:00:00Z"
+    }
+  ]
+}
+```
+
+Use `(storeId, productId, region)` as the item key, and use `url` directly for
+the store link. Prices are JSON numbers in the listed `currency`. `coverUrl`,
+`currentPrice`, `targetPrice`, and `lastCheckedAt` can be null. A null
+`currentPrice` means no price is stored, not that the game is free. A null
+`targetPrice` means no target is set.
+
+The endpoint reads stored data without contacting CheapShark or other stores.
+`currentPrice` and `isAvailable` are the stored listing values, not live checks.
+Saved items remain visible if their seller is disabled or their listing is
+unavailable. The response has no add status, discount, or regular-price fields.
+
 ## `POST /api/wishlist/items`
 
 Requires a signed-in session. Fetch a token from `GET /api/auth/csrf` after
@@ -129,9 +170,9 @@ full search results. Upstream failures use the same `502`, `503`, and `504`
 responses as search. Honor `Retry-After` on a rate-limited `503`.
 
 The client can limit selection to 10 or send multiple batches; only individual
-requests are atomic. Don’t clear failed selections. This phase exposes no
-wishlist read, edit, or delete API and does not import the browser-local
-wishlist. The add response alone cannot hydrate an account’s wishlist on reload.
+requests are atomic. Don’t clear failed selections. Use `GET /api/wishlist/items`
+to reload the full wishlist. Editing, deleting, and importing the browser-local
+wishlist are not supported yet.
 
 ## Password accounts
 
@@ -145,12 +186,16 @@ cookies) in deployment. Sessions expire after 30 minutes of inactivity.
 | `GET /api/auth/csrf` | — | `200` with `{ "headerName": "X-CSRF-TOKEN", "token": "…" }`. Keep the session cookie and send the token as the named header on POST requests. |
 | `POST /api/auth/register` | `{ "email": "…", "password": "…" }` | `202` with `{ "resendAfterSeconds": 60 }` on the first attempt. If allowed, stores a pending password hash and queues a confirmation email. Does not sign in. |
 | `POST /api/auth/verification/resend` | `{ "email": "…" }` | `202` with `resendAfterSeconds`. If allowed, sends a new link for the latest unexpired signup without changing its password or invalidating earlier links. |
-| `POST /api/auth/verify-email` | `{ "token": "…", "password": "…" }` | `201` with `{ "email": "…" }` and a signed-in session. Use the password originally chosen at signup. Invalid, used, or expired links and incorrect passwords return `401`. |
-| `POST /api/auth/login` | `{ "email": "…", "password": "…" }` | `200` with `{ "email": "…" }` and a signed-in session; generic `401` if credentials do not match or no confirmed account exists. |
-| `GET /api/auth/me` | — | `200` with `{ "email": "…" }` or `401` if signed out. |
+| `POST /api/auth/verify-email` | `{ "token": "…", "password": "…" }` | `201` with the account response below and a signed-in session. Use the password originally chosen at signup. Invalid, used, or expired links and incorrect passwords return `401`. |
+| `POST /api/auth/login` | `{ "email": "…", "password": "…" }` | `200` with the account response below and a signed-in session; generic `401` if credentials do not match or no confirmed account exists. |
+| `GET /api/auth/me` | — | `200` with the account response below or `401` if signed out. |
 | `POST /api/auth/logout` | — | `204`, invalidates the current session and clears its cookie. Other sessions are unaffected. |
 | `POST /api/auth/password-reset/request` | `{ "email": "…" }` | `202` with `resendAfterSeconds`, even when no email is sent. Call this same endpoint to resend. |
 | `POST /api/auth/password-reset/confirm` | `{ "token": "…", "newPassword": "…" }` | `204` on success, without signing in. Invalid, used, or expired tokens return `401`. |
+
+The account response is `{ "email": "…", "accountId": "123", "signInMethod": "password" }`.
+The ID is a stable string for comparing accounts; authorization still uses
+the session. The sign-in method is `password` or `google`.
 
 Use JSON for POST bodies, except logout, which needs no body. Emails are
 trimmed and compared case-insensitively. Passwords must be 8–64 characters and
@@ -208,7 +253,7 @@ control.
    authorization request to its session. Don't call this endpoint with `fetch`.
 2. Google returns the browser to Spring's `GET /api/auth/google/callback`. The
    backend handles the exchange, rotates the local session on success, and
-   redirects to the SPA home page. A cancelled, invalid, or ineligible sign-in
+   redirects to the SPA home page with `?googleSignIn=success`. A cancelled, invalid, or ineligible sign-in
    redirects to the same page with `?googleSignIn=failed`.
 3. The SPA checks `GET /api/auth/me` as usual. Fetch a fresh token from
    `/api/auth/csrf` before the next POST. No Google codes or tokens are sent to
@@ -239,7 +284,10 @@ use SMTP or require the Gmail account used for password emails.
 ## `DELETE /api/users/me`
 
 Permanently deletes the signed-in account. Send the session cookie and a current
-CSRF header. No request body or account ID is needed.
+CSRF header. No request body is needed. The SPA also sends
+`X-Expected-Account` with the `accountId` shown in the confirmation dialog.
+This optional header prevents a sign-in or account switch in another tab
+from redirecting the deletion to a different account.
 
 - `204`: deleted. The wishlist and outstanding account links are removed, and
   every local session for that account is revoked. Shared games, listings, and
@@ -250,3 +298,5 @@ CSRF header. No request body or account ID is needed.
   original method, fetch a fresh CSRF token, and retry. For Google this means
   completing a new Google sign-in flow, which can reuse an existing Google session.
 - `403` without that code: the CSRF token is missing or invalid.
+- `409` with `{ "code": "account_changed" }`: the expected account does not
+  match the signed-in account. Nothing is deleted.

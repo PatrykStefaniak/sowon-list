@@ -39,11 +39,13 @@ class AuthController {
     private static final int PASSWORD_MAX_LENGTH = 64;
     private final PasswordAccounts accounts;
     private final AccountSessions sessions;
+    private final AuthRepository users;
     private final SecurityContextLogoutHandler logout = new SecurityContextLogoutHandler();
 
-    AuthController(PasswordAccounts accounts, AccountSessions sessions) {
+    AuthController(PasswordAccounts accounts, AccountSessions sessions, AuthRepository users) {
         this.accounts = accounts;
         this.sessions = sessions;
+        this.users = users;
     }
 
     @PostMapping(path = "/register", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -98,7 +100,9 @@ class AuthController {
 
     @GetMapping("/me")
     AccountResponse me(@AuthenticationPrincipal AccountPrincipal account) {
-        return new AccountResponse(account.email());
+        String signInMethod = users.findSignInMethod(account)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+        return new AccountResponse(account.email(), Long.toString(account.id()), signInMethod);
     }
 
     @GetMapping("/csrf")
@@ -116,7 +120,7 @@ class AuthController {
             HttpServletResponse response) {
         AccountPrincipal account = candidate.orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
         sessions.signIn(account, request, response);
-        return new AccountResponse(account.email());
+        return new AccountResponse(account.email(), Long.toString(account.id()), "password");
     }
 
     private void requireRateLimit(String action, HttpServletRequest request) {
@@ -157,7 +161,7 @@ class AuthController {
 
     record EmailRequestResponse(long resendAfterSeconds) {}
 
-    record AccountResponse(String email) {}
+    record AccountResponse(String email, String accountId, String signInMethod) {}
 
     record CsrfResponse(String headerName, String token) {}
 }

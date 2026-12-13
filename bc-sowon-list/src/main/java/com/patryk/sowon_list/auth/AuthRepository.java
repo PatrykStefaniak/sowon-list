@@ -29,6 +29,14 @@ class AuthRepository {
                 .param("email", email).query(Boolean.class).single();
     }
 
+    Optional<String> findSignInMethod(AccountPrincipal account) {
+        return jdbc.sql("""
+                SELECT CASE WHEN google_subject IS NULL THEN 'password' ELSE 'google' END
+                FROM users WHERE id = :id AND credential_version = :version
+                """).param("id", account.id()).param("version", account.credentialVersion())
+                .query(String.class).optional();
+    }
+
     Optional<AccountPrincipal> findGoogleAccount(String subject) {
         return jdbc.sql("SELECT id, email, credential_version FROM users WHERE google_subject = :subject")
                 .param("subject", subject).query((row, index) ->

@@ -52,7 +52,7 @@ class GoogleSignIn {
                 && (frontendOrigin.getRawPath().isEmpty() || frontendOrigin.getRawPath().equals("/")),
                 "SOWON_GOOGLE_RETURN_ORIGIN must be an HTTP(S) origin");
         // Never construct the return URL from a callback parameter or request header.
-        String successUrl = frontendOrigin.resolve("/").toASCIIString();
+        String successUrl = frontendOrigin.resolve("/?googleSignIn=success").toASCIIString();
         String failureUrl = frontendOrigin.resolve("/?googleSignIn=failed").toASCIIString();
         var oidc = new OidcUserService();
         oidc.setRetrieveUserInfo(request -> false);

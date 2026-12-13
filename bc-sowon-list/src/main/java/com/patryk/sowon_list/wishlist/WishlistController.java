@@ -11,12 +11,14 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -24,14 +26,26 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.patryk.sowon_list.auth.PasswordAccounts.AccountPrincipal;
 import com.patryk.sowon_list.cheapshark.CheapSharkClient;
+import com.patryk.sowon_list.wishlist.WishlistRepository.WishlistItem;
 import com.patryk.sowon_list.wishlist.WishlistService.SavedItem;
 
 @RestController
 class WishlistController {
     private final WishlistService wishlist;
+    private final WishlistRepository items;
 
-    WishlistController(WishlistService wishlist) {
+    WishlistController(WishlistService wishlist, WishlistRepository items) {
         this.wishlist = wishlist;
+        this.items = items;
+    }
+
+    @GetMapping("/api/wishlist/items")
+    ResponseEntity<ListResponse> list(@AuthenticationPrincipal AccountPrincipal account) {
+        if (account == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        }
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(new ListResponse(items.findItems(account.id())));
     }
 
     @PostMapping(path = "/api/wishlist/items", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -60,4 +74,6 @@ class WishlistController {
             @Digits(integer = 8, fraction = 2) @PositiveOrZero BigDecimal targetPrice) {}
 
     record AddResponse(List<SavedItem> items) {}
+
+    record ListResponse(List<WishlistItem> items) {}
 }

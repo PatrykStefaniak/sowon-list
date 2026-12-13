@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.after;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -55,10 +56,12 @@ class PasswordAccountsTests {
     private static final String RESET_REQUEST = "/api/auth/password-reset/request";
     private static final String RESET_CONFIRM = "/api/auth/password-reset/confirm";
     private static final String DELETE_ACCOUNT = "/api/users/me";
-    private static final String ADD_WISHLIST_ITEMS = "/api/wishlist/items";
+    private static final String WISHLIST_ITEMS = "/api/wishlist/items";
     private final String clientIp = "2001:db8::" + UUID.randomUUID().toString().substring(0, 4)
             + ":" + UUID.randomUUID().toString().substring(0, 4);
     private final String email = UUID.randomUUID() + "@example.test";
+    private final String otherWishlistEmail = "other-" + email;
+    private final String disabledWishlistStore = "wishlist-" + email;
 
     @LocalServerPort
     private int port;
@@ -79,13 +82,14 @@ class PasswordAccountsTests {
     void cleanUpFixtures() {
         jdbc.sql("DELETE FROM spring_session WHERE principal_name IN (SELECT id::text FROM users WHERE email = ?)")
                 .param(email).update();
-        jdbc.sql("DELETE FROM users WHERE email = ?").param(email).update();
+        jdbc.sql("DELETE FROM users WHERE email IN (?, ?)").params(email, otherWishlistEmail).update();
         jdbc.sql("""
                 DELETE FROM price_history p USING listings l, games g
                 WHERE p.listing_id = l.id AND l.game_id = g.id AND g.title = ?
                 """).param(email).update();
         jdbc.sql("DELETE FROM listings l USING games g WHERE l.game_id = g.id AND g.title = ?").param(email).update();
         jdbc.sql("DELETE FROM games WHERE title = ?").param(email).update();
+        jdbc.sql("DELETE FROM stores WHERE slug = ?").param(disabledWishlistStore).update();
         jdbc.sql("DELETE FROM pending_signups WHERE email = ?").param(email).update();
         jdbc.sql("DELETE FROM auth_email_sends WHERE email = ?").param(email).update();
         jdbc.sql("DELETE FROM auth_email_flow_attempts WHERE email = ?").param(email).update();
@@ -244,7 +248,13 @@ class PasswordAccountsTests {
         jdbc.sql("INSERT INTO wishlist_items (user_id, listing_id) VALUES (?, ?)").params(userId, listingId).update();
 
         assertThat(firstDevice.deleteAccount(null).statusCode()).isEqualTo(403);
-        var deletion = firstDevice.deleteAccount(firstDevice.csrf());
+        var currentAccount = json.readTree(firstDevice.get("/api/auth/me").body());
+        assertThat(currentAccount.get("signInMethod").asString()).isEqualTo("password");
+        assertThat(currentAccount.get("accountId").asString()).isEqualTo(Long.toString(userId));
+        var wrongAccount = firstDevice.deleteAccount(firstDevice.csrf(), "another-account");
+        assertThat(wrongAccount.statusCode()).isEqualTo(409);
+        assertThat(json.readTree(wrongAccount.body()).get("code").asString()).isEqualTo("account_changed");
+        var deletion = firstDevice.deleteAccount(firstDevice.csrf(), currentAccount.get("accountId").asString());
         assertThat(deletion.statusCode()).isEqualTo(204);
         assertThat(deletion.headers().allValues("Set-Cookie")).anyMatch(cookie ->
                 cookie.startsWith("SESSION=") && cookie.contains("Max-Age=0"));
@@ -263,9 +273,68 @@ class PasswordAccountsTests {
     }
 
     @Test
+    void loadsOnlyTheCurrentAccountsWishlistWithoutUsingCheapShark() throws Exception {
+        var browser = new Browser();
+        assertThat(browser.get(WISHLIST_ITEMS).statusCode()).isEqualTo(401);
+        assertThat(browser.post("/api/auth/register", credentials(email)).statusCode()).isEqualTo(202);
+        assertThat(browser.post("/api/auth/verify-email", confirmation(mailedToken(1), PASSWORD)).statusCode())
+                .isEqualTo(201);
+        var empty = browser.get(WISHLIST_ITEMS);
+        assertThat(empty.statusCode()).isEqualTo(200);
+        assertThat(empty.headers().firstValue("Cache-Control")).hasValue("no-store");
+        assertThat(json.readTree(empty.body())).isEqualTo(json.readTree("{\"items\":[]}"));
+
+        jdbc.sql("INSERT INTO users (email, password_hash) VALUES (?, 'test')").param(otherWishlistEmail).update();
+        long storeId = jdbc.sql("""
+                INSERT INTO stores (slug, name, source, enabled)
+                VALUES (?, ?, 'regional', false) RETURNING id
+                """).params(disabledWishlistStore, disabledWishlistStore).query(Long.class).single();
+        long gameId = jdbc.sql("""
+                INSERT INTO games (store_id, store_product_id, title, cover_url)
+                VALUES (?, 'game/123', ?, 'https://example.test/cover.jpg') RETURNING id
+                """).params(storeId, email).query(Long.class).single();
+        jdbc.sql("""
+                INSERT INTO listings (game_id, region_code, url, currency, current_price, is_available, last_checked_at)
+                VALUES (?, 'PL', 'https://example.test/pl/game', 'PLN', NULL, false, NULL),
+                       (?, 'ES', 'https://example.test/es/game', 'EUR', 12.99, true, '2026-01-03T11:00:00Z'),
+                       (?, 'US', 'https://example.test/us/game', 'USD', 14.99, true, '2026-01-03T11:00:00Z')
+                """).params(gameId, gameId, gameId).update();
+        jdbc.sql("""
+                INSERT INTO wishlist_items (user_id, listing_id, target_price, added_at)
+                SELECT u.id, l.id, f.target_price, f.added_at
+                FROM (VALUES (?, 'PL', NULL, TIMESTAMPTZ '2026-01-02T12:00:00Z'),
+                             (?, 'ES', 10.00, TIMESTAMPTZ '2026-01-03T12:00:00Z'),
+                             (?, 'US', 9.00, TIMESTAMPTZ '2026-01-04T12:00:00Z'))
+                     AS f(email, region, target_price, added_at)
+                JOIN users u ON u.email = f.email
+                JOIN listings l ON l.region_code = f.region AND l.game_id = ?
+                """).params(email, email, otherWishlistEmail, gameId).update();
+
+        var response = browser.get(WISHLIST_ITEMS);
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(json.readTree(response.body())).isEqualTo(json.readTree("""
+                {"items":[
+                  {
+                    "storeId":"%1$s","productId":"game/123","region":"ES","storeName":"%1$s","title":"%2$s",
+                    "coverUrl":"https://example.test/cover.jpg","url":"https://example.test/es/game","currency":"EUR",
+                    "currentPrice":12.99,"targetPrice":10.00,"isAvailable":true,
+                    "lastCheckedAt":"2026-01-03T11:00:00Z","addedAt":"2026-01-03T12:00:00Z"
+                  },
+                  {
+                    "storeId":"%1$s","productId":"game/123","region":"PL","storeName":"%1$s","title":"%2$s",
+                    "coverUrl":"https://example.test/cover.jpg","url":"https://example.test/pl/game","currency":"PLN",
+                    "currentPrice":null,"targetPrice":null,"isAvailable":false,
+                    "lastCheckedAt":null,"addedAt":"2026-01-02T12:00:00Z"
+                  }
+                ]}
+                """.formatted(disabledWishlistStore, email)));
+        verifyNoInteractions(cheapShark, cheapSharkCatalog);
+    }
+
+    @Test
     void savesSeparateSellerListingsAndReusesThemOnRetry() throws Exception {
         var browser = new Browser();
-        assertThat(browser.post(ADD_WISHLIST_ITEMS, "{}").statusCode()).isEqualTo(401);
+        assertThat(browser.post(WISHLIST_ITEMS, "{}").statusCode()).isEqualTo(401);
         signInForWishlist(browser);
         String productId = String.valueOf(UUID.randomUUID().getLeastSignificantBits() & Long.MAX_VALUE);
         when(cheapShark.lookupDeal("first+offer=")).thenReturn(
@@ -279,10 +348,10 @@ class PasswordAccountsTests {
                   {"storeId":"cheapshark:2","dealId":"first+offer=","region":"US","targetPrice":15.00}
                 ]}
                 """;
-        assertThat(browser.rawPost(ADD_WISHLIST_ITEMS, batch).statusCode()).isEqualTo(403);
+        assertThat(browser.rawPost(WISHLIST_ITEMS, batch).statusCode()).isEqualTo(403);
         var csrf = browser.csrf();
-        var first = browser.postAsync(ADD_WISHLIST_ITEMS, batch, csrf);
-        var second = browser.postAsync(ADD_WISHLIST_ITEMS, batch, csrf);
+        var first = browser.postAsync(WISHLIST_ITEMS, batch, csrf);
+        var second = browser.postAsync(WISHLIST_ITEMS, batch, csrf);
         var firstResult = first.get(10, TimeUnit.SECONDS);
         var secondResult = second.get(10, TimeUnit.SECONDS);
         assertThat(List.of(firstResult.statusCode(), secondResult.statusCode())).containsExactlyInAnyOrder(201, 200);
@@ -295,7 +364,7 @@ class PasswordAccountsTests {
 
         when(cheapShark.lookupDeal("first+offer=")).thenReturn(
                 new DealOffer("2", productId, email, new BigDecimal("15.99"), null, null));
-        var retry = browser.post(ADD_WISHLIST_ITEMS, batch);
+        var retry = browser.post(WISHLIST_ITEMS, batch);
         assertThat(retry.statusCode()).isEqualTo(200);
         var firstItem = json.readTree(retry.body()).get("items").get(0);
         assertThat(firstItem.get("status").asString()).isEqualTo("alreadyPresent");
@@ -323,13 +392,13 @@ class PasswordAccountsTests {
         String productId = String.valueOf(UUID.randomUUID().getLeastSignificantBits() & Long.MAX_VALUE);
         when(cheapShark.lookupDeal("a")).thenReturn(new DealOffer("2", productId, email, BigDecimal.TEN, null, null));
         when(cheapShark.lookupDeal("b")).thenReturn(new DealOffer("3", productId, email, BigDecimal.TEN, null, null));
-        assertThat(browser.post(ADD_WISHLIST_ITEMS, """
+        assertThat(browser.post(WISHLIST_ITEMS, """
                 {"items":[{"storeId":"cheapshark:3","dealId":"a","region":"US"}]}
                 """).statusCode()).isEqualTo(400);
-        assertThat(browser.post(ADD_WISHLIST_ITEMS, """
+        assertThat(browser.post(WISHLIST_ITEMS, """
                 {"items":[{"storeId":"cheapshark:3","dealId":"b","region":"US"}]}
                 """).statusCode()).isEqualTo(201);
-        var conflict = browser.post(ADD_WISHLIST_ITEMS, """
+        var conflict = browser.post(WISHLIST_ITEMS, """
                 {"items":[
                   {"storeId":"cheapshark:2","dealId":"a","region":"US"},
                   {"storeId":"cheapshark:3","dealId":"b","region":"US","targetPrice":5}
@@ -459,9 +528,16 @@ class PasswordAccountsTests {
         }
 
         private HttpResponse<String> deleteAccount(Csrf csrf) throws Exception {
+            return deleteAccount(csrf, null);
+        }
+
+        private HttpResponse<String> deleteAccount(Csrf csrf, String expectedAccount) throws Exception {
             var deletion = request(DELETE_ACCOUNT).DELETE();
             if (csrf != null) {
                 deletion.header(csrf.headerName(), csrf.token());
+            }
+            if (expectedAccount != null) {
+                deletion.header("X-Expected-Account", expectedAccount);
             }
             return http.send(deletion.build(), HttpResponse.BodyHandlers.ofString());
         }

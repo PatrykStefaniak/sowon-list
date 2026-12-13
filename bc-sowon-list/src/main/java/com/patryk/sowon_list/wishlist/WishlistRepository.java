@@ -3,6 +3,7 @@ package com.patryk.sowon_list.wishlist;
 import java.math.BigDecimal;
 import java.sql.Types;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -19,6 +20,26 @@ class WishlistRepository {
 
     WishlistRepository(JdbcClient jdbc) {
         this.jdbc = jdbc;
+    }
+
+    List<WishlistItem> findItems(long userId) {
+        return jdbc.sql("""
+                SELECT s.slug, g.store_product_id, l.region_code, s.name AS store_name,
+                       g.title, g.cover_url, l.url, l.currency, l.current_price, w.target_price,
+                       l.is_available, l.last_checked_at, w.added_at
+                FROM wishlist_items w
+                JOIN listings l ON l.id = w.listing_id
+                JOIN games g ON g.id = l.game_id
+                JOIN stores s ON s.id = g.store_id
+                WHERE w.user_id = ?
+                ORDER BY w.added_at DESC, w.listing_id
+                """).param(userId)
+                .query((row, number) -> new WishlistItem(row.getString("slug"), row.getString("store_product_id"),
+                        row.getString("region_code"), row.getString("store_name"), row.getString("title"),
+                        row.getString("cover_url"), row.getString("url"), row.getString("currency"),
+                        row.getBigDecimal("current_price"), row.getBigDecimal("target_price"),
+                        row.getBoolean("is_available"), row.getObject("last_checked_at", OffsetDateTime.class),
+                        row.getObject("added_at", OffsetDateTime.class))).list();
     }
 
     boolean lockAccount(AccountPrincipal account) {
@@ -103,6 +124,10 @@ class WishlistRepository {
                         .query((row, number) -> new WishlistEntry(false, row.getBigDecimal("target_price"),
                                 row.getObject("added_at", OffsetDateTime.class))).single());
     }
+
+    record WishlistItem(String storeId, String productId, String region, String storeName, String title,
+            String coverUrl, String url, String currency, BigDecimal currentPrice, BigDecimal targetPrice,
+            boolean isAvailable, OffsetDateTime lastCheckedAt, OffsetDateTime addedAt) {}
 
     record SavedListing(long id, String url, String currency, BigDecimal price, OffsetDateTime checkedAt) {}
 
