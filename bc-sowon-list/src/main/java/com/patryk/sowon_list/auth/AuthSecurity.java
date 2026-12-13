@@ -1,11 +1,13 @@
 package com.patryk.sowon_list.auth;
 
+import java.net.URI;
 import java.util.List;
 
 import jakarta.servlet.DispatcherType;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -35,8 +37,10 @@ class AuthSecurity {
     SecurityFilterChain apiSecurity(HttpSecurity http, HttpSessionSecurityContextRepository contexts,
             HttpSessionCsrfTokenRepository csrfTokens, PasswordAccounts accounts, AccountSessions sessions,
             @Qualifier("googleClient") ObjectProvider<ClientRegistrationRepository> clients,
-            GoogleAccounts googleAccounts) throws Exception {
-        clients.ifAvailable(registrations -> GoogleSignIn.configure(http, registrations, googleAccounts, sessions));
+            GoogleAccounts googleAccounts,
+            @Value("${SOWON_GOOGLE_RETURN_ORIGIN:http://localhost:5173}") URI googleReturnOrigin) throws Exception {
+        clients.ifAvailable(registrations ->
+                GoogleSignIn.configure(http, registrations, googleAccounts, sessions, googleReturnOrigin));
         return http
                 .authorizeHttpRequests(requests -> requests
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()

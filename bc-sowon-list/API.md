@@ -206,10 +206,13 @@ control.
 1. Navigate the browser to `GET /api/auth/oauth2/google`. The backend redirects
    to Google. Start and finish in the same browser so the callback can match the
    authorization request to its session. Don't call this endpoint with `fetch`.
-2. Google returns the browser to `GET /api/auth/google/callback`. On success the
-   backend rotates the session and redirects to `/api/auth/me`, which returns
-   `{ "email": "…" }`. Fetch a fresh token from `/api/auth/csrf` before the next
-   POST. A cancelled, invalid, or ineligible sign-in returns `401`.
+2. Google returns the browser to Spring's `GET /api/auth/google/callback`. The
+   backend handles the exchange, rotates the local session on success, and
+   redirects to the SPA home page. A cancelled, invalid, or ineligible sign-in
+   redirects to the same page with `?googleSignIn=failed`.
+3. The SPA checks `GET /api/auth/me` as usual. Fetch a fresh token from
+   `/api/auth/csrf` before the next POST. No Google codes or tokens are sent to
+   the SPA.
 
 The first successful sign-in creates an account for a verified Gmail or Google
 Workspace address. A pending password signup does not reserve the address; its
@@ -223,11 +226,15 @@ session, not the Google session.
 Create a Google OAuth client of type **Web application**, register
 `http://localhost:8080/api/auth/google/callback` as an authorized redirect URI,
 and set `SOWON_GOOGLE_CLIENT_ID` and `SOWON_GOOGLE_CLIENT_SECRET` on the backend.
-The Google endpoints return `404` if the integration is not configured. For a
+The frontend always shows the sign-in link to signed-out users, but the Google
+endpoints return `404` if the integration is not configured. For a
 deployed backend, set `SOWON_GOOGLE_CALLBACK_URL` to its public HTTPS callback URL
-and register that exact URL with Google. Use the same backend host for starting
-and completing the flow. Google sign-in does not use SMTP or require the Gmail
-account used for password emails.
+and register that exact URL with Google. Set `SOWON_GOOGLE_RETURN_ORIGIN` to the
+public frontend origin (default `http://localhost:5173`). For local development,
+open Vite at `http://localhost:5173`, not `127.0.0.1`: the frontend navigation
+and callback must use the same hostname for the session cookie. In deployment,
+serve the SPA and proxy `/api/*` on the same HTTPS origin. Google sign-in does not
+use SMTP or require the Gmail account used for password emails.
 
 ## `DELETE /api/users/me`
 

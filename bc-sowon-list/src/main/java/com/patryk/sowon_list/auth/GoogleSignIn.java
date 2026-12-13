@@ -1,5 +1,7 @@
 package com.patryk.sowon_list.auth;
 
+import java.net.URI;
+
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -41,7 +43,17 @@ class GoogleSignIn {
     }
 
     static void configure(HttpSecurity http, ClientRegistrationRepository clients, GoogleAccounts accounts,
-            AccountSessions sessions) {
+            AccountSessions sessions, URI frontendOrigin) {
+        Assert.isTrue(("http".equals(frontendOrigin.getScheme()) || "https".equals(frontendOrigin.getScheme()))
+                && frontendOrigin.getHost() != null
+                && frontendOrigin.getRawUserInfo() == null
+                && frontendOrigin.getRawQuery() == null
+                && frontendOrigin.getRawFragment() == null
+                && (frontendOrigin.getRawPath().isEmpty() || frontendOrigin.getRawPath().equals("/")),
+                "SOWON_GOOGLE_RETURN_ORIGIN must be an HTTP(S) origin");
+        // Never construct the return URL from a callback parameter or request header.
+        String successUrl = frontendOrigin.resolve("/").toASCIIString();
+        String failureUrl = frontendOrigin.resolve("/?googleSignIn=failed").toASCIIString();
         var oidc = new OidcUserService();
         oidc.setRetrieveUserInfo(request -> false);
         http.oauth2Login(google -> google.clientRegistrationRepository(clients)
@@ -65,15 +77,15 @@ class GoogleSignIn {
                         var account = accounts.signIn(user.getIdToken());
                         if (account.isPresent()) {
                             sessions.signIn(account.get(), request, response);
-                            response.sendRedirect(request.getContextPath() + "/api/auth/me");
+                            response.sendRedirect(successUrl);
                             return;
                         }
                     }
-                    response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                    response.sendRedirect(failureUrl);
                 })
                 .failureHandler((request, response, failure) -> {
                     response.setHeader("Referrer-Policy", "no-referrer");
-                    response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                    response.sendRedirect(failureUrl);
                 }));
     }
 

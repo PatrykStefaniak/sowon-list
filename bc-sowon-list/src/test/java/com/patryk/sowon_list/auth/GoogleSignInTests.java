@@ -50,10 +50,12 @@ import org.springframework.web.util.UriComponentsBuilder;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"server.forward-headers-strategy=framework", "SOWON_GOOGLE_CLIENT_ID=false"})
+        properties = {"server.forward-headers-strategy=framework", "SOWON_GOOGLE_CLIENT_ID=false",
+                "SOWON_GOOGLE_RETURN_ORIGIN=https://sowonlist.example.test"})
 class GoogleSignInTests {
     private static final String PASSWORD = "a long test password";
     private static final String CLIENT_ID = "test-client";
+    private static final String FRONTEND_HOME = "https://sowonlist.example.test/";
 
     private final String subject = UUID.randomUUID().toString();
     private final String gmail = subject + "@gmail.com";
@@ -92,7 +94,8 @@ class GoogleSignInTests {
         String oldCookie = browser.sessionCookie();
         var callback = browser.signIn(gmail, true, null);
         assertThat(callback.statusCode()).isIn(302, 303);
-        assertThat(callback.headers().firstValue("Location").orElseThrow()).endsWith("/api/auth/me");
+        assertThat(callback.headers().firstValue("Location")).contains(FRONTEND_HOME);
+        assertThat(callback.headers().firstValue("Referrer-Policy")).contains("no-referrer");
         assertThat(browser.sessionCookie()).isNotEqualTo(oldCookie);
         assertThat(browser.get("/api/auth/me").body()).contains(gmail);
         assertThat(browser.post("/api/auth/logout", "", oldCsrf).statusCode()).isEqualTo(403);
@@ -126,10 +129,10 @@ class GoogleSignInTests {
                 .params(gmail, passwords.encode(PASSWORD)).update();
 
         var browser = new Browser();
-        assertThat(browser.signIn(gmail.toUpperCase(Locale.ROOT), true, null).statusCode()).isEqualTo(401);
+        assertFailedReturn(browser.signIn(gmail.toUpperCase(Locale.ROOT), true, null));
         assertThat(browser.get("/api/auth/me").statusCode()).isEqualTo(401);
         assertThat(browser.post("/api/auth/login", credentials(), browser.csrf()).statusCode()).isEqualTo(200);
-        assertThat(browser.signIn(gmail, true, null).statusCode()).isEqualTo(401);
+        assertFailedReturn(browser.signIn(gmail, true, null));
         assertThat(browser.get("/api/auth/me").body()).contains(gmail);
         assertThat(jdbc.sql("SELECT count(*) FROM users WHERE google_subject = ?").param(subject)
                 .query(Integer.class).single()).isZero();
@@ -138,20 +141,35 @@ class GoogleSignInTests {
     @Test
     void enforcesEmailOwnershipAndBindsTheCallbackToTheBrowserAndIdToken() throws Exception {
         var browser = new Browser();
-        assertThat(browser.signIn(gmail, false, null).statusCode()).isEqualTo(401);
-        assertThat(browser.signIn(workspaceEmail, true, null).statusCode()).isEqualTo(401);
+        assertFailedReturn(browser.signIn(gmail, false, null));
+        assertFailedReturn(browser.signIn(workspaceEmail, true, null));
 
         var flow = browser.start();
         String code = provider.registerCode(subject, workspaceEmail, true, "example.test", flow.getFirst("nonce"));
-        assertThat(new Browser().callback(code, flow.getFirst("state")).statusCode()).isEqualTo(401);
+        assertFailedReturn(new Browser().callback(code, flow.getFirst("state")));
         String invalidCode = provider.registerCode(subject, workspaceEmail, true, "example.test", "different-nonce");
-        assertThat(browser.callback(invalidCode, flow.getFirst("state")).statusCode()).isEqualTo(401);
+        assertFailedReturn(browser.callback(invalidCode, flow.getFirst("state")));
         assertThat(browser.get("/api/auth/me").statusCode()).isEqualTo(401);
         assertThat(jdbc.sql("SELECT count(*) FROM users WHERE google_subject = ?").param(subject)
                 .query(Integer.class).single()).isZero();
 
         assertThat(browser.signIn(workspaceEmail, true, "example.test").statusCode()).isIn(302, 303);
         assertThat(browser.get("/api/auth/me").body()).contains(workspaceEmail);
+    }
+
+    @Test
+    void returnsCancelledFlowToSpa() throws Exception {
+        var browser = new Browser();
+        var flow = browser.start();
+        assertFailedReturn(browser.get(GoogleSignIn.CALLBACK
+                + "?error=access_denied&state=" + flow.getFirst("state")));
+        assertThat(browser.get("/api/auth/me").statusCode()).isEqualTo(401);
+    }
+
+    private void assertFailedReturn(HttpResponse<String> response) {
+        assertThat(response.statusCode()).isIn(302, 303);
+        assertThat(response.headers().firstValue("Location")).contains(FRONTEND_HOME + "?googleSignIn=failed");
+        assertThat(response.headers().firstValue("Referrer-Policy")).contains("no-referrer");
     }
 
     private String credentials() {
