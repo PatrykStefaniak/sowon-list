@@ -104,7 +104,8 @@ class PasswordAccountsTests {
         String confirmation = mailedToken(1);
         assertThat(signupDevice.post("/api/auth/login", credentials(email)).statusCode()).isEqualTo(401);
         assertThat(otherDevice.get("/api/auth/me").statusCode()).isEqualTo(401);
-        assertThat(otherDevice.post("/api/auth/verify-email", confirmation(confirmation, "wrong")).statusCode())
+        assertThat(otherDevice.post("/api/auth/verify-email", confirmation(confirmation, "wrong password"))
+                .statusCode())
                 .isEqualTo(401);
 
         var csrf = otherDevice.csrf();

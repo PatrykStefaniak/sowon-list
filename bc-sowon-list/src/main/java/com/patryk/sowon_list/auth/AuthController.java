@@ -35,6 +35,8 @@ import com.patryk.sowon_list.auth.PasswordAccounts.AccountPrincipal;
 @RequestMapping("/api/auth")
 class AuthController {
     private static final String VERIFICATION_EMAIL_ACTION = "signup_email";
+    private static final int PASSWORD_MIN_LENGTH = 8;
+    private static final int PASSWORD_MAX_LENGTH = 64;
     private final PasswordAccounts accounts;
     private final AccountSessions sessions;
     private final SecurityContextLogoutHandler logout = new SecurityContextLogoutHandler();
@@ -128,7 +130,7 @@ class AuthController {
     }
 
     record Registration(@NotBlank @Email @Size(max = 254) String email,
-            @NotNull @Size(min = 15, max = 128) String password) {
+            @NotNull @Size(min = PASSWORD_MIN_LENGTH, max = PASSWORD_MAX_LENGTH) String password) {
         Registration {
             email = normalizeEmail(email);
         }
@@ -141,17 +143,17 @@ class AuthController {
     }
 
     record Login(@NotBlank @Email @Size(max = 254) String email,
-            @NotNull @Size(min = 1, max = 128) String password) {
+            @NotNull @Size(min = PASSWORD_MIN_LENGTH, max = PASSWORD_MAX_LENGTH) String password) {
         Login {
             email = normalizeEmail(email);
         }
     }
 
     record Confirmation(@NotNull @Pattern(regexp = "[A-Za-z0-9_-]{43}") String token,
-            @NotNull @Size(min = 1, max = 128) String password) {}
+            @NotNull @Size(min = PASSWORD_MIN_LENGTH, max = PASSWORD_MAX_LENGTH) String password) {}
 
     record RecoveryConfirmation(@NotNull @Pattern(regexp = "[A-Za-z0-9_-]{43}") String token,
-            @NotNull @Size(min = 15, max = 128) String newPassword) {}
+            @NotNull @Size(min = PASSWORD_MIN_LENGTH, max = PASSWORD_MAX_LENGTH) String newPassword) {}
 
     record EmailRequestResponse(long resendAfterSeconds) {}
 

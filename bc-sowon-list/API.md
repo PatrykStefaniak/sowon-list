@@ -62,8 +62,11 @@ rate-limit cooldown.
 
 ## `POST /api/wishlist/items`
 
-Requires a signed-in session and the CSRF header. The session determines the user;
-the request never supplies an owner. Send 1–10 selected offers in a single batch:
+Requires a signed-in session. Fetch a token from `GET /api/auth/csrf` after
+sign-in and send it as the header named in that response. Use same-origin
+requests so the browser sends the session cookie, and send the POST with
+`Content-Type: application/json`. The request never supplies an owner.
+Send 1–10 selected offers in a single batch:
 
 ```json
 {
@@ -74,9 +77,10 @@ the request never supplies an owner. Send 1–10 selected offers in a single bat
 }
 ```
 
-Use the search result's `storeId`, `dealID` (sent as `dealId`), and `region`. Only
-US CheapShark listings are supported for now. `targetPrice` is optional (omitted
-or null), uses the listing's USD currency, and accepts a nonnegative amount up to
+Copy the search result's `storeId` (not the raw `storeID`), `dealID` (sent as
+`dealId`, unchanged and without re-encoding), and `region`. Only US CheapShark
+listings are supported for now. `targetPrice` is optional (omitted or null),
+uses the listing's USD currency, and accepts a nonnegative amount up to
 99999999.99 with at most two decimal places. The backend verifies the seller and
 current price with CheapShark; request data cannot set the listing price.
 
@@ -85,19 +89,49 @@ regional listing, then saves that listing for the user. Repeating a listing with
 same target coalesces it, even if several deal IDs resolve to it. Different sellers
 remain separate, even when they share the same CheapShark product ID.
 
-The response has an `items` array with one result per distinct listing in first-seen
-order. Each result includes `status` (`added` or `alreadyPresent`), `storeId`,
-`productId`, `title`, `region`, `currency`, `url`, `currentPrice`, `targetPrice`,
-and `addedAt`. Returns `201` if any wishlist item was added or `200` if all were
-already saved. Retries preserve the original `addedAt` and target, but can refresh
-the confirmed offer price. Price history records the first observation and changes,
+The response has one result per distinct listing in first-seen order. A successful
+response contains only the items from that request, not the full wishlist:
+
+```json
+{
+  "items": [
+    {
+      "status": "added",
+      "storeId": "cheapshark:2",
+      "productId": "12345",
+      "title": "Example Game",
+      "region": "US",
+      "currency": "USD",
+      "url": "https://www.cheapshark.com/redirect?dealID=example%3D",
+      "currentPrice": 12.99,
+      "targetPrice": null,
+      "addedAt": "2026-12-13T19:00:00Z"
+    }
+  ]
+}
+```
+
+Returns `201` if any item has `status: "added"` or `200` if all items have
+`status: "alreadyPresent"`. Match saved CheapShark listings by
+`(storeId, productId, region)`, where `productId` is the search result's
+`gameID`. Neither `gameID` alone nor `dealID` alone is the saved listing key.
+Retries preserve the original `addedAt` and target, but can refresh the
+confirmed offer price. Price history records the first observation and changes,
 not unchanged observations.
 
-Invalid input or an ineligible or mismatched seller returns `400`. Unknown deals
-return `404`. Conflicting targets on the same listing, including conflicts with
-existing saved items, return `409` without changing any row in the batch. Deal
-lookup errors and conflicts include a zero-based `itemIndex` when applicable.
-Upstream failures use the same `502`, `503`, and `504` responses as search.
+Invalid input or an ineligible or mismatched seller returns `400`. A request
+with a valid CSRF token but no signed-in session returns `401`; a missing or
+invalid CSRF token returns `403`. Unknown deals return `404`. Conflicting
+targets on the same listing, including conflicts with existing saved items,
+return `409` without changing any row in the batch. When present, `itemIndex`
+is a zero-based index into that request's `items`, not into the response or the
+full search results. Upstream failures use the same `502`, `503`, and `504`
+responses as search. Honor `Retry-After` on a rate-limited `503`.
+
+The client can limit selection to 10 or send multiple batches; only individual
+requests are atomic. Don’t clear failed selections. This phase exposes no
+wishlist read, edit, or delete API and does not import the browser-local
+wishlist. The add response alone cannot hydrate an account’s wishlist on reload.
 
 ## Password accounts
 
@@ -119,8 +153,8 @@ cookies) in deployment. Sessions expire after 30 minutes of inactivity.
 | `POST /api/auth/password-reset/confirm` | `{ "token": "…", "newPassword": "…" }` | `204` on success, without signing in. Invalid, used, or expired tokens return `401`. |
 
 Use JSON for POST bodies, except logout, which needs no body. Emails are
-trimmed and compared case-insensitively. New passwords must be 15–128
-characters; passwords are not trimmed. Invalid request bodies return `400`,
+trimmed and compared case-insensitively. Passwords must be 8–64 characters and
+are not trimmed. Invalid request bodies return `400`,
 and missing or incorrect CSRF tokens return `403`. Fetch a fresh CSRF token
 after a successful sign-in, email verification, or logout.
 
@@ -147,7 +181,7 @@ per-address limit still applies.
 Password reset emails go only to a confirmed password account or to the
 address of an unexpired pending signup. A reset link is good for up to 30
 minutes (or until its pending signup expires, if sooner), and opening it does
-not change the account. Submit the token and a new 15–128 character password.
+not change the account. Submit the token and a new 8–64 character password.
 For a pending signup, this confirms the address and invalidates its signup
 links. For an existing account, this replaces the password and revokes all
 sessions and remaining reset links. Both cases send a password-change notice
