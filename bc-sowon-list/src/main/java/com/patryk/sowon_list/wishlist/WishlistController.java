@@ -5,6 +5,7 @@ import java.util.List;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -19,15 +20,24 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.patryk.sowon_list.auth.PasswordAccounts.AccountPrincipal;
 import com.patryk.sowon_list.cheapshark.CheapSharkClient;
 import com.patryk.sowon_list.wishlist.WishlistRepository.WishlistItem;
+import com.patryk.sowon_list.wishlist.WishlistService.ListingKey;
 import com.patryk.sowon_list.wishlist.WishlistService.SavedItem;
+
+import tools.jackson.core.JsonParser;
+import tools.jackson.databind.DeserializationContext;
+import tools.jackson.databind.ValueDeserializer;
+import tools.jackson.databind.annotation.JsonDeserialize;
 
 @RestController
 class WishlistController {
@@ -60,6 +70,19 @@ class WishlistController {
         return ResponseEntity.status(status).body(new AddResponse(items));
     }
 
+    @PatchMapping(path = "/api/wishlist/items", consumes = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<WishlistItem> updateTarget(@AuthenticationPrincipal AccountPrincipal account,
+            @RequestParam("storeId") @NotBlank @Pattern(regexp = "[^\\x00]+") String storeId,
+            @RequestParam("productId") @NotBlank @Pattern(regexp = "[^\\x00]+") String productId,
+            @RequestParam("region") @Pattern(regexp = "[A-Z]{2}") String region,
+            @Valid @RequestBody UpdateTargetRequest request) {
+        if (account == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        }
+        var item = wishlist.updateTarget(account, new ListingKey(storeId, productId, region), request.targetPrice());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(item);
+    }
+
     @ExceptionHandler(ResponseStatusException.class)
     ResponseEntity<ProblemDetail> itemError(ResponseStatusException failure) {
         return ResponseEntity.status(failure.getStatusCode()).body(failure.getBody());
@@ -76,4 +99,19 @@ class WishlistController {
     record AddResponse(List<SavedItem> items) {}
 
     record ListResponse(List<WishlistItem> items) {}
+
+    record UpdateTargetRequest(
+            @JsonProperty(value = "targetPrice", required = true)
+            @JsonDeserialize(using = TargetPriceDeserializer.class)
+            @Digits(integer = 8, fraction = 2) @PositiveOrZero BigDecimal targetPrice) {}
+
+    static final class TargetPriceDeserializer extends ValueDeserializer<BigDecimal> {
+        @Override
+        public BigDecimal deserialize(JsonParser parser, DeserializationContext context) {
+            if (!parser.currentToken().isNumeric()) {
+                return context.reportInputMismatch(BigDecimal.class, "targetPrice must be a JSON number or null.");
+            }
+            return parser.getDecimalValue();
+        }
+    }
 }

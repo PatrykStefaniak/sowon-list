@@ -1,6 +1,8 @@
 package com.patryk.sowon_list.wishlist;
 
 import java.math.BigDecimal;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Types;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -12,10 +14,17 @@ import org.springframework.stereotype.Repository;
 
 import com.patryk.sowon_list.auth.PasswordAccounts.AccountPrincipal;
 import com.patryk.sowon_list.cheapshark.CheapSharkClient;
+import com.patryk.sowon_list.wishlist.WishlistService.ListingKey;
 import com.patryk.sowon_list.wishlist.WishlistService.ResolvedItem;
 
 @Repository
 class WishlistRepository {
+    private static final String ITEM_COLUMNS = """
+            s.slug, g.store_product_id, l.region_code, s.name AS store_name,
+            g.title, g.cover_url, l.url, l.currency, l.current_price, w.target_price,
+            l.is_available, l.last_checked_at, w.added_at
+            """.stripTrailing();
+
     private final JdbcClient jdbc;
 
     WishlistRepository(JdbcClient jdbc) {
@@ -24,22 +33,38 @@ class WishlistRepository {
 
     List<WishlistItem> findItems(long userId) {
         return jdbc.sql("""
-                SELECT s.slug, g.store_product_id, l.region_code, s.name AS store_name,
-                       g.title, g.cover_url, l.url, l.currency, l.current_price, w.target_price,
-                       l.is_available, l.last_checked_at, w.added_at
+                SELECT %s
                 FROM wishlist_items w
                 JOIN listings l ON l.id = w.listing_id
                 JOIN games g ON g.id = l.game_id
                 JOIN stores s ON s.id = g.store_id
                 WHERE w.user_id = ?
                 ORDER BY w.added_at DESC, w.listing_id
-                """).param(userId)
-                .query((row, number) -> new WishlistItem(row.getString("slug"), row.getString("store_product_id"),
-                        row.getString("region_code"), row.getString("store_name"), row.getString("title"),
-                        row.getString("cover_url"), row.getString("url"), row.getString("currency"),
-                        row.getBigDecimal("current_price"), row.getBigDecimal("target_price"),
-                        row.getBoolean("is_available"), row.getObject("last_checked_at", OffsetDateTime.class),
-                        row.getObject("added_at", OffsetDateTime.class))).list();
+                """.formatted(ITEM_COLUMNS)).param(userId).query(WishlistRepository::mapItem).list();
+    }
+
+    Optional<WishlistItem> updateTarget(long userId, ListingKey key, BigDecimal targetPrice) {
+        return jdbc.sql("""
+                UPDATE wishlist_items w
+                SET target_price = :target
+                FROM listings l
+                JOIN games g ON g.id = l.game_id
+                JOIN stores s ON s.id = g.store_id
+                WHERE w.user_id = :user AND w.listing_id = l.id
+                    AND s.slug = :store AND g.store_product_id = :product AND l.region_code = :region
+                RETURNING %s
+                """.formatted(ITEM_COLUMNS)).param("target", targetPrice, Types.NUMERIC).param("user", userId)
+                .param("store", key.storeId()).param("product", key.productId()).param("region", key.region())
+                .query(WishlistRepository::mapItem).optional();
+    }
+
+    private static WishlistItem mapItem(ResultSet row, int rowNumber) throws SQLException {
+        return new WishlistItem(row.getString("slug"), row.getString("store_product_id"),
+                row.getString("region_code"), row.getString("store_name"), row.getString("title"),
+                row.getString("cover_url"), row.getString("url"), row.getString("currency"),
+                row.getBigDecimal("current_price"), row.getBigDecimal("target_price"),
+                row.getBoolean("is_available"), row.getObject("last_checked_at", OffsetDateTime.class),
+                row.getObject("added_at", OffsetDateTime.class));
     }
 
     boolean lockAccount(AccountPrincipal account) {

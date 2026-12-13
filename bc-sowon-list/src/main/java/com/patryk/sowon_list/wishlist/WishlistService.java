@@ -26,6 +26,7 @@ import com.patryk.sowon_list.cheapshark.CheapSharkClient;
 import com.patryk.sowon_list.cheapshark.CheapSharkClient.DealOffer;
 import com.patryk.sowon_list.store.StoreCatalogService;
 import com.patryk.sowon_list.wishlist.WishlistController.AddItem;
+import com.patryk.sowon_list.wishlist.WishlistRepository.WishlistItem;
 
 @Service
 class WishlistService {
@@ -48,6 +49,14 @@ class WishlistService {
         stores.resolveCheapSharkProviderIds(items.stream().map(AddItem::storeId).distinct().toList());
         Map<ListingKey, ResolvedItem> resolved = resolveDeals(items);
         return Objects.requireNonNull(transactions.execute(status -> saveBatch(account, resolved)));
+    }
+
+    WishlistItem updateTarget(AccountPrincipal account, ListingKey key, BigDecimal targetPrice) {
+        return Objects.requireNonNull(transactions.execute(status -> {
+            requireCurrentAccount(account);
+            return wishlist.updateTarget(account.id(), key, targetPrice).orElseThrow(() ->
+                    new ResponseStatusException(HttpStatus.NOT_FOUND, "This listing is not saved in your wishlist."));
+        }));
     }
 
     private Map<ListingKey, ResolvedItem> resolveDeals(List<AddItem> items) {
@@ -86,9 +95,7 @@ class WishlistService {
     }
 
     private List<SavedItem> saveBatch(AccountPrincipal account, Map<ListingKey, ResolvedItem> resolved) {
-        if (!wishlist.lockAccount(account)) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
-        }
+        requireCurrentAccount(account);
         // Take locks in the same order even when concurrent batches order their items differently.
         List<ListingKey> lockOrder = resolved.keySet().stream()
                 .sorted(Comparator.comparing(ListingKey::storeId).thenComparing(ListingKey::productId)
@@ -110,6 +117,12 @@ class WishlistService {
                     listing.price(), saved.targetPrice(), saved.addedAt()));
         }
         return resolved.keySet().stream().map(results::get).toList();
+    }
+
+    private void requireCurrentAccount(AccountPrincipal account) {
+        if (!wishlist.lockAccount(account)) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        }
     }
 
     private static ResponseStatusException itemError(HttpStatus status, String reason, int index) {

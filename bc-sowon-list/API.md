@@ -171,8 +171,37 @@ responses as search. Honor `Retry-After` on a rate-limited `503`.
 
 The client can limit selection to 10 or send multiple batches; only individual
 requests are atomic. Don’t clear failed selections. Use `GET /api/wishlist/items`
-to reload the full wishlist. Editing, deleting, and importing the browser-local
-wishlist are not supported yet.
+to reload the full wishlist. Deleting wishlist items and importing the
+browser-local wishlist are not supported yet.
+
+## `PATCH /api/wishlist/items`
+
+Edits one saved listing's target price. Send the exact `storeId`, `productId`,
+and `region` from the saved item as query parameters, not a CheapShark
+`dealId`. Use `URLSearchParams` to encode the values, including any punctuation
+in the product ID. For example:
+
+```text
+/api/wishlist/items?storeId=cheapshark%3A2&productId=12345&region=US
+```
+
+Use the signed-in session cookie and the CSRF header from `GET /api/auth/csrf`.
+Send `Content-Type: application/json` with `{ "targetPrice": 15.00 }` to set the
+target, or `{ "targetPrice": null }` to clear it. The field is required: omitting
+it does not clear the target. Send amounts as JSON numbers, not strings. An
+amount is in the listing's currency, must be between 0 and 99999999.99
+inclusive, and can have at most two decimal places.
+
+Returns `200` with the updated item directly, using the same fields as an
+element of `GET /api/wishlist/items`, and `Cache-Control: no-store`. This does
+not add an item, change its `addedAt`, or refresh the stored price. Unavailable
+listings and listings from disabled sellers can still be edited. The endpoint
+does not contact CheapShark or other stores.
+
+- `400`: missing or invalid listing key or request body.
+- `401`: no signed-in session, when the CSRF token is valid.
+- `403`: missing or invalid CSRF token.
+- `404`: the listing is not saved by this account, even if another account has it.
 
 ## Password accounts
 
