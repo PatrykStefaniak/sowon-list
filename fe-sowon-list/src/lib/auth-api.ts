@@ -24,7 +24,7 @@ export class AuthRequestError extends Error {
   }
 }
 
-const postAuth = async (path: string, body: Record<string, string>): Promise<unknown> => {
+const postAuth = async (path: string, body: Record<string, string>) => {
   const csrfResponse = await fetch("/api/auth/csrf", authReadOptions);
   if (!csrfResponse.ok) throw new Error("Could not get a CSRF token.");
   const { headerName, token } = csrfSchema.parse(await csrfResponse.json());
@@ -39,17 +39,27 @@ const postAuth = async (path: string, body: Record<string, string>): Promise<unk
     body: JSON.stringify(body),
   });
   if (!response.ok) throw new AuthRequestError(response.status);
-  return response.json();
+  return response;
 };
 
+const postAuthJson = async (path: string, body: Record<string, string>): Promise<unknown> =>
+  (await postAuth(path, body)).json();
+
 export const signIn = async (email: string, password: string) =>
-  accountSchema.parse(await postAuth("login", { email, password }));
+  accountSchema.parse(await postAuthJson("login", { email, password }));
 
 export const register = async (email: string, password: string) =>
-  emailRequestSchema.parse(await postAuth("register", { email, password }));
+  emailRequestSchema.parse(await postAuthJson("register", { email, password }));
 
 export const resendVerificationEmail = async (email: string) =>
-  emailRequestSchema.parse(await postAuth("verification/resend", { email }));
+  emailRequestSchema.parse(await postAuthJson("verification/resend", { email }));
 
 export const verifyEmail = async (token: string, password: string) =>
-  accountSchema.parse(await postAuth("verify-email", { token, password }));
+  accountSchema.parse(await postAuthJson("verify-email", { token, password }));
+
+export const requestPasswordReset = async (email: string) =>
+  emailRequestSchema.parse(await postAuthJson("password-reset/request", { email }));
+
+export const confirmPasswordReset = async (token: string, newPassword: string): Promise<void> => {
+  await postAuth("password-reset/confirm", { token, newPassword });
+};

@@ -5,13 +5,16 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/common/too
 import { getSearchIdentity, homeRoute } from "@/features/wishlist/home-search";
 import { searchUiSlice } from "@/stores/search-ui-slice";
 import { useDealSearch } from "@/features/wishlist/wishlist-queries";
+import { useSession } from "@/hooks/use-session";
 import { wishlistSlice } from "@/stores/wishlist-slice";
 import { useAppDispatch, useAppSelector } from "@/stores/use-app-store";
 import { passesFilters } from "@/lib/wishlist";
 import { toCatalogStoreId } from "@/lib/store-catalog";
 import { DealRow } from "./deal-row";
 
-export const ResultsPanel = ({ signedIn }: { signedIn: boolean }) => {
+export const ResultsPanel = () => {
+  const { account } = useSession();
+  const signedIn = Boolean(account);
   const { q, stores = [], maxPrice, minDiscount } = homeRoute.useSearch();
   const identity = getSearchIdentity(q, stores);
   const dispatch = useAppDispatch();

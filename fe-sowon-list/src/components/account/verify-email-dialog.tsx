@@ -9,13 +9,14 @@ import {
 } from "@/components/common/dialog";
 import { Input } from "@/components/common/input";
 import { Label } from "@/components/common/label";
-import { AuthRequestError, verifyEmail, type Account } from "@/lib/auth-api";
+import { useSessionActions } from "@/hooks/use-session";
+import { AuthRequestError, verifyEmail } from "@/lib/auth-api";
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/lib/password-fields";
 
 type VerifyEmailDialogProps = {
   token: string | null;
   onDismiss: () => void;
   onRequestAnotherLink: () => void;
-  onSignIn: (account: Account) => Promise<void>;
 };
 
 const verificationMessage = (error: unknown) => {
@@ -35,8 +36,8 @@ export const VerifyEmailDialog = ({
   token,
   onDismiss,
   onRequestAnotherLink,
-  onSignIn,
 }: VerifyEmailDialogProps) => {
+  const { setAccount } = useSessionActions();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -48,7 +49,7 @@ export const VerifyEmailDialog = ({
     setPending(true);
     setError(undefined);
     try {
-      await onSignIn(await verifyEmail(token, password));
+      await setAccount(await verifyEmail(token, password));
       onDismiss();
     } catch (reason) {
       setError(verificationMessage(reason));
@@ -65,7 +66,7 @@ export const VerifyEmailDialog = ({
           <DialogDescription>
             {token
               ? "Enter the password you chose when registering."
-              : "This confirmation link is incomplete or invalid."}
+              : "This confirmation link is invalid."}
           </DialogDescription>
         </DialogHeader>
         {token && (
@@ -77,7 +78,8 @@ export const VerifyEmailDialog = ({
                 type="password"
                 name="password"
                 autoComplete="current-password"
-                maxLength={128}
+                minLength={PASSWORD_MIN_LENGTH}
+                maxLength={PASSWORD_MAX_LENGTH}
                 required
                 readOnly={pending}
               />

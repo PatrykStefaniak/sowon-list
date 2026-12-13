@@ -1,6 +1,7 @@
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Outlet, createRootRouteWithContext } from "@tanstack/react-router";
 import { Provider } from "react-redux";
+import type { AccountEmailLink } from "@/lib/account-email-link";
 import type { AppStore } from "@/stores/store";
 
 import { TooltipProvider } from "@/components/common/tooltip";
@@ -24,7 +25,7 @@ const RootComponent = () => {
 export const Route = createRootRouteWithContext<{
   queryClient: QueryClient;
   store: AppStore;
-  takeVerificationToken: () => string | null | undefined;
+  takeAccountEmailLink: () => AccountEmailLink | undefined;
 }>()({
   component: RootComponent,
   notFoundComponent: NotFoundPage,

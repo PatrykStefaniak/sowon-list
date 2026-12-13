@@ -1,11 +1,14 @@
-import { useState, type SubmitEvent } from "react";
+import { useRef, useState, type SubmitEvent } from "react";
 import { Button } from "@/components/common/button";
+import { DialogTrigger } from "@/components/common/dialog";
 import { Input } from "@/components/common/input";
 import { Label } from "@/components/common/label";
-import { signIn, AuthRequestError, type Account } from "@/lib/auth-api";
+import { useSessionActions } from "@/hooks/use-session";
+import { signIn, AuthRequestError } from "@/lib/auth-api";
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/lib/password-fields";
 
 type SignInFormProps = {
-  onSignIn: (account: Account) => Promise<void>;
+  onForgotPassword: (email: string) => void;
 };
 
 const signInMessage = (error: unknown) => {
@@ -22,7 +25,9 @@ const signInMessage = (error: unknown) => {
   }
 };
 
-export const SignInForm = ({ onSignIn }: SignInFormProps) => {
+export const SignInForm = ({ onForgotPassword }: SignInFormProps) => {
+  const { setAccount } = useSessionActions();
+  const emailInput = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -36,7 +41,7 @@ export const SignInForm = ({ onSignIn }: SignInFormProps) => {
     setPending(true);
     setError(undefined);
     try {
-      await onSignIn(await signIn(email, password));
+      await setAccount(await signIn(email, password));
     } catch (error) {
       setError(signInMessage(error));
     } finally {
@@ -49,6 +54,7 @@ export const SignInForm = ({ onSignIn }: SignInFormProps) => {
       <div className="grid gap-2">
         <Label htmlFor="account-email">Email</Label>
         <Input
+          ref={emailInput}
           id="account-email"
           name="email"
           type="email"
@@ -64,7 +70,8 @@ export const SignInForm = ({ onSignIn }: SignInFormProps) => {
           name="password"
           type="password"
           autoComplete="current-password"
-          maxLength={128}
+          minLength={PASSWORD_MIN_LENGTH}
+          maxLength={PASSWORD_MAX_LENGTH}
           required
         />
       </div>
@@ -73,9 +80,22 @@ export const SignInForm = ({ onSignIn }: SignInFormProps) => {
           {error}
         </p>
       )}
-      <Button type="submit" className="btn-neon justify-self-start" disabled={pending}>
-        {pending ? "Signing in…" : "Sign in"}
-      </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="submit" className="btn-neon" disabled={pending}>
+          {pending ? "Signing in…" : "Sign in"}
+        </Button>
+        <DialogTrigger asChild>
+          <Button
+            type="button"
+            variant="link"
+            className="px-0"
+            disabled={pending}
+            onClick={() => onForgotPassword(emailInput.current?.value.trim() ?? "")}
+          >
+            Forgot your password?
+          </Button>
+        </DialogTrigger>
+      </div>
     </form>
   );
 };
