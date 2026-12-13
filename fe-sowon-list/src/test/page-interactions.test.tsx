@@ -1,23 +1,18 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, QueryClient } from "@tanstack/react-query";
 import { StrictMode } from "react";
-import {
-  createMemoryHistory,
-  createRootRoute,
-  createRoute,
-  createRouter,
-  RouterProvider,
-} from "@tanstack/react-router";
+import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { Provider } from "react-redux";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { validateHomeSearch } from "@/features/wishlist/home-search";
-import { WishlistPage } from "@/features/wishlist/wishlist-page";
 import type { Deal } from "@/lib/deals-api";
 import type { CatalogSnapshot } from "@/lib/store-catalog";
+import { routeTree } from "@/routeTree.gen";
 import { createAppStore } from "@/stores/store";
 
 const getStores = vi.fn<() => Promise<Response>>();
 const searchDeals = vi.fn<(url: URL) => Promise<Response>>();
+const getAccount = vi.fn<() => Promise<Response>>();
+const postLogin = vi.fn<(options?: RequestInit) => Promise<Response>>();
+const account = { email: "player@example.com" };
 
 const expectSearch = (title: string, storeIds: string[]) => {
   const url = searchDeals.mock.lastCall?.[0];
@@ -84,26 +79,16 @@ const storeResponse = ({ usCatalogStatus, ...catalog }: CatalogSnapshot) =>
 let client: QueryClient;
 const renderPage = async (location = "/") => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const root = createRootRoute();
-  const home = createRoute({
-    getParentRoute: () => root,
-    path: "/",
-    validateSearch: validateHomeSearch,
-    component: WishlistPage,
-  });
   const router = createRouter({
-    routeTree: root.addChildren([home]),
+    routeTree,
+    context: { queryClient: client, store: createAppStore() },
     history: createMemoryHistory({ initialEntries: [location] }),
   });
   await router.load();
   await act(async () => {
     render(
       <StrictMode>
-        <Provider store={createAppStore()}>
-          <QueryClientProvider client={client}>
-            <RouterProvider router={router} />
-          </QueryClientProvider>
-        </Provider>
+        <RouterProvider router={router} />
       </StrictMode>,
     );
   });
@@ -111,6 +96,8 @@ const renderPage = async (location = "/") => {
 };
 beforeEach(() => {
   localStorage.clear();
+  getAccount.mockReset().mockImplementation(async () => Response.json(account));
+  postLogin.mockReset().mockImplementation(async () => Response.json(account));
   getStores.mockReset().mockImplementation(async () => storeResponse(stores));
   searchDeals.mockReset().mockImplementation(async () =>
     Response.json({
@@ -119,6 +106,11 @@ beforeEach(() => {
     }),
   );
   vi.stubGlobal("fetch", async (path: string, options?: RequestInit) => {
+    if (path === "/api/auth/me") return getAccount();
+    if (path === "/api/auth/csrf") {
+      return Response.json({ headerName: "X-Test-Csrf", token: "session-csrf" });
+    }
+    if (path === "/api/auth/login") return postLogin(options);
     if (path === "/api/stores") return getStores();
     if (path.startsWith("/api/deals/search?")) {
       // StrictMode can cancel a query before it reaches the server.
@@ -132,8 +124,86 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   client?.clear();
+  focusManager.setFocused(undefined);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe("Account access", () => {
+  it("keeps the saved wishlist hidden until login and explains why guests cannot add deals", async () => {
+    const saved = JSON.stringify([{ ...deals[0], price: 10 }]);
+    localStorage.setItem("sowon-wishlist", saved);
+    getAccount.mockImplementation(async () => new Response(null, { status: 401 }));
+    postLogin.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    await renderPage("/?q=game");
+
+    const email = await screen.findByRole("textbox", { name: "Email" });
+    expect(await screen.findByText("First game")).toBeInTheDocument();
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+    expect(screen.queryByText("in wishlist")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Second game" }));
+    const add = screen.getByRole("button", { name: /add to wishlist/i });
+    expect(add).toBeDisabled();
+    await act(async () => add.parentElement?.focus());
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Sign in to add items to your wishlist.",
+    );
+    fireEvent.click(add);
+    expect(localStorage.getItem("sowon-wishlist")).toBe(saved);
+
+    const password = " a password with spaces ";
+    fireEvent.change(email, { target: { value: account.email } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: password } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not sign in with that email and password.",
+    );
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText(account.email)).toBeInTheDocument();
+    expect(postLogin).toHaveBeenLastCalledWith({
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "X-Test-Csrf": "session-csrf",
+      },
+      body: JSON.stringify({ email: account.email, password }),
+    });
+    expect(within(screen.getByRole("complementary")).getByText("First game")).toBeInTheDocument();
+    expect(screen.getByText("in wishlist")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /add 1 to wishlist/i })).toBeEnabled();
+    expect(localStorage.getItem("sowon-wishlist")).toBe(saved);
+  });
+
+  it("retries an unavailable session check and hides the wishlist if the session expires", async () => {
+    let finishSessionCheck: (response: Response) => void = () => {};
+    const sessionCheck = new Promise<Response>((resolve) => {
+      finishSessionCheck = resolve;
+    });
+    getAccount.mockReturnValue(sessionCheck);
+    await renderPage();
+
+    expect(screen.getByText("Checking your session…")).toBeInTheDocument();
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /add to wishlist/i })).toBeDisabled();
+    await act(async () => finishSessionCheck(new Response(null, { status: 503 })));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not check your session.");
+    expect(screen.queryByRole("button", { name: "Sign in" })).not.toBeInTheDocument();
+
+    getAccount.mockImplementation(async () => Response.json(account));
+    fireEvent.click(screen.getByRole("button", { name: "Retry session check" }));
+    expect(await screen.findByRole("complementary")).toBeInTheDocument();
+
+    getAccount.mockImplementation(async () => new Response(null, { status: 401 }));
+    await act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+  });
 });
 
 describe("Page sections", () => {
@@ -210,10 +280,10 @@ describe("Page sections", () => {
     localStorage.setItem("sowon-wishlist", JSON.stringify([{ ...deals[0], price: 10 }]));
     await renderPage("/?q=game&stores=%5B%22cheapshark%3A1%22%5D");
 
-    expect(screen.getByRole("status")).toHaveTextContent("Loading stores");
+    expect(screen.getByText(/Loading stores/)).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "US-only stores" })).not.toBeInTheDocument();
     await waitFor(() => expectSearch("game", ["cheapshark:1"]));
-    const wishlist = screen.getByRole("complementary");
+    const wishlist = await screen.findByRole("complementary");
     expect(within(wishlist).getByText("First game")).toBeInTheDocument();
     fireEvent.click(within(wishlist).getByRole("button", { name: "Remove First game" }));
     expect(within(wishlist).queryByText("First game")).not.toBeInTheDocument();
@@ -352,7 +422,8 @@ describe("Page sections", () => {
       .mockResolvedValueOnce(new Response(null, { status: 503 }))
       .mockResolvedValueOnce(Response.json({ deals: [], unsearchedStores: [] }));
     await renderPage();
-    expect(within(screen.getByRole("complementary")).getByText("First game")).toBeInTheDocument();
+    const wishlist = await screen.findByRole("complementary");
+    expect(within(wishlist).getByText("First game")).toBeInTheDocument();
     fireEvent.change(screen.getByRole("textbox", { name: "Game title" }), {
       target: { value: "unavailable" },
     });
@@ -416,6 +487,7 @@ describe("Page sections", () => {
 
   it("clears selection on an identical submit and only counts visible eligible deals", async () => {
     const router = await renderPage("/?q=game");
+    await screen.findByRole("complementary");
     const deal = await screen.findByRole("checkbox", { name: "Select First game" });
     const price = screen.getByRole("spinbutton", { name: /max price/ });
     fireEvent.click(deal);
@@ -447,7 +519,7 @@ describe("Page sections", () => {
     expect(localStorage.getItem("sowon-wishlist")).toBe('{"unexpected":true}');
   });
 
-  it("keeps the guest wishlist usable when browser storage is blocked", async () => {
+  it("keeps the local wishlist usable when browser storage is blocked", async () => {
     const read = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new DOMException("Storage blocked", "SecurityError");
     });
@@ -455,6 +527,7 @@ describe("Page sections", () => {
       throw new DOMException("Storage blocked", "SecurityError");
     });
     await renderPage("/?q=game");
+    await screen.findByRole("complementary");
 
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select First game" }));
     fireEvent.click(screen.getByRole("button", { name: /add 1 to wishlist/i }));

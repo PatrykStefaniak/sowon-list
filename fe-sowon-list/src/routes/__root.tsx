@@ -3,6 +3,7 @@ import { Outlet, createRootRouteWithContext } from "@tanstack/react-router";
 import { Provider } from "react-redux";
 import type { AppStore } from "@/stores/store";
 
+import { TooltipProvider } from "@/components/common/tooltip";
 import { ErrorPage } from "@/components/layout/error-page";
 import { NotFoundPage } from "@/components/layout/not-found-page";
 
@@ -10,11 +11,13 @@ const RootComponent = () => {
   const { queryClient, store } = Route.useRouteContext();
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <Provider store={store}>
-        <Outlet />
-      </Provider>
-    </QueryClientProvider>
+    <TooltipProvider>
+      <QueryClientProvider client={queryClient}>
+        <Provider store={store}>
+          <Outlet />
+        </Provider>
+      </QueryClientProvider>
+    </TooltipProvider>
   );
 };
 

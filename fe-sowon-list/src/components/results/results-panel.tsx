@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/common/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/common/tooltip";
 import { getSearchIdentity, homeRoute } from "@/features/wishlist/home-search";
 import { searchUiSlice } from "@/stores/search-ui-slice";
 import { useDealSearch } from "@/features/wishlist/wishlist-queries";
@@ -10,7 +11,7 @@ import { passesFilters } from "@/lib/wishlist";
 import { toCatalogStoreId } from "@/lib/store-catalog";
 import { DealRow } from "./deal-row";
 
-export const ResultsPanel = () => {
+export const ResultsPanel = ({ signedIn }: { signedIn: boolean }) => {
   const { q, stores = [], maxPrice, minDiscount } = homeRoute.useSearch();
   const identity = getSearchIdentity(q, stores);
   const dispatch = useAppDispatch();
@@ -19,7 +20,10 @@ export const ResultsPanel = () => {
   );
   const items = useAppSelector((state) => state.wishlist.items);
   const wishlistReady = useAppSelector((state) => state.wishlist.ready);
-  const inWishlist = useMemo(() => new Set(items.map((item) => item.dealID)), [items]);
+  const inWishlist = useMemo(
+    () => new Set(signedIn ? items.map((item) => item.dealID) : []),
+    [items, signedIn],
+  );
 
   const selected = new Set(selectedIds);
   const results = useDealSearch(q, stores);
@@ -33,6 +37,8 @@ export const ResultsPanel = () => {
   );
 
   const addSelected = () => {
+    if (!signedIn || !wishlistReady || eligible.length === 0) return;
+
     dispatch(
       wishlistSlice.actions.itemsAdded(
         eligible.map(({ dealID, title, storeID, thumb, salePrice, normalPrice, savings }) => ({
@@ -49,19 +55,38 @@ export const ResultsPanel = () => {
     dispatch(searchUiSlice.actions.selectionCleared());
   };
 
+  const addButton = (
+    <Button
+      type="button"
+      className="btn-neon"
+      disabled={!signedIn || !wishlistReady || eligible.length === 0}
+      onClick={addSelected}
+    >
+      <Plus /> Add {(signedIn && eligible.length) || ""} to wishlist
+    </Button>
+  );
+
   return (
     <div className="glass panel">
       <div className="results__head">
         <div className="panel__label">
           // results {deals !== undefined ? `[${filtered.length}/${deals.length}]` : ""}
         </div>
-        <Button
-          className="btn-neon"
-          disabled={!wishlistReady || eligible.length === 0}
-          onClick={addSelected}
-        >
-          <Plus /> Add {eligible.length || ""} to wishlist
-        </Button>
+        {signedIn ? (
+          addButton
+        ) : (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span
+                className="inline-flex cursor-not-allowed rounded-md focus-visible:ring-1 focus-visible:ring-ring"
+                tabIndex={0}
+              >
+                {addButton}
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>Sign in to add items to your wishlist.</TooltipContent>
+          </Tooltip>
+        )}
       </div>
 
       {q === undefined && <p className="muted">&gt; awaiting input_</p>}
