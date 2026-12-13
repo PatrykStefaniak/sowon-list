@@ -11,9 +11,9 @@ These instructions apply to this backend module. Keep backend-only tasks here; d
 ## Schema and regional pricing
 
 - Flyway owns the schema in [`db/migration`](src/main/resources/db/migration). [application.properties](src/main/resources/application.properties) keeps Hibernate in `validate` mode with Open Session in View disabled. Use a new versioned migration for changes to a schema that has already been applied; do not edit the applied migration or reset a local volume to bypass a checksum mismatch.
-- [The initial schema](src/main/resources/db/migration/V1__init.sql) requires an explicit `region_code` on both wishlist items and store listings. It represents the pricing country or territory using an uppercase two-letter code such as `ES` or `PL`. The database checks the format, not whether the market is supported. Preserve the region saved on the wishlist item unless explicitly changed; do not infer it from currency, IP address, or browser locale.
-- A user has one wishlist item per game. A store product has one listing per `(store_id, store_product_id, region_code)`. Match wishlist items to listings on **both** `game_id` and `region_code`, with no fallback to another market. Currency is explicit and independent of region. Price history is keyed by listing ID, which keeps histories separate by market.
-- The schema supports regional tracking; live retailer price collection, scheduling, and wishlist write APIs are not implemented yet.
+- [The initial schema](src/main/resources/db/migration/V1__init.sql) stores a game's seller-specific metadata once per `(store_id, store_product_id)`. A product has one listing per explicit market, in uppercase two-letter form such as `ES` or `PL`. Currency is explicit and independent of region. Do not infer the market from currency, IP address, or browser locale.
+- A user has one wishlist item per listing. The same product in different markets, or offers from different sellers, may be saved separately. Price history is keyed by listing ID. Do not delete the listing, product, or its price history when an item is removed.
+- Use enabled CheapShark store rows and the provider's active catalog to determine eligible US-only sellers. Use the actual seller ID, not where the game can be redeemed. Do not use CheapShark prices as a fallback for other markets. Wishlist creation supports CheapShark; direct retailer collection and scheduled price refreshes are not implemented yet.
 
 ## Local verification
 

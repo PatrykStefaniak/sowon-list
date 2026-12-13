@@ -10,15 +10,16 @@ Returns an object with two arrays, both sorted by name:
     {"id": "steam", "name": "Steam", "baseUrl": "https://store.steampowered.com", "searchAvailable": false}
   ],
   "usOnlyStores": [
-    {"id": "cheapshark:1", "name": "Steam", "region": "US"}
+    {"id": "cheapshark:2", "name": "GamersGate", "region": "US"}
   ]
 }
 ```
 
-Database stores are eligible for regional wishlist tracking, but are not yet searchable
-and do not imply coverage for every country. CheapShark supplies only the active US
-entries. A retailer may appear in both groups because its entries use different price
-sources and IDs. A regional store's `baseUrl` may be null.
+Enabled regional stores are not yet searchable and do not imply coverage for every
+country. Their `baseUrl` may be null. The US-only group contains only active CheapShark
+sellers with an enabled `source = 'cheapshark'` store row. Regional Steam, GOG, and
+Epic are not included in the CheapShark allowlist. An allowed seller's deal can still
+redeem on Steam: eligibility depends on the seller, not the redemption platform.
 
 The `CheapShark-Catalog-Status` response header is `fresh`, `stale`, or `unavailable`.
 The backend caches successful CheapShark catalogs for 15 minutes. On refresh failure
@@ -29,7 +30,7 @@ failures are not masked.
 ## `GET /api/deals/search`
 
 ```text
-/api/deals/search?title=portal&region=US&storeIds=cheapshark%3A1&storeIds=gog&maxPrice=19.99
+/api/deals/search?title=portal&region=US&storeIds=cheapshark%3A2&storeIds=gog&maxPrice=19.99
 ```
 
 - `title`: required, trimmed, 1–100 characters.
@@ -40,8 +41,9 @@ failures are not masked.
 - `maxPrice`: optional inclusive price cap, from 0 to 1000. CheapShark deals are USD.
 
 The response contains `deals` and `unsearchedStores` arrays. An unfiltered US search
-asks CheapShark for all stores. If CheapShark IDs are selected, the backend searches
-only those IDs. Any selected regional stores are reported as
+searches only the active, enabled CheapShark sellers. No eligible seller means no
+deal request to CheapShark. If CheapShark IDs are selected, the backend searches only
+those IDs after checking eligibility. Any selected regional stores are reported as
 `{"storeId":"gog","reason":"search_not_implemented"}`. An unfiltered non-US request
 reports all regional stores as unsearched. A request that targets only regional stores
 does not call CheapShark.
@@ -57,6 +59,45 @@ An upstream search error, or one that prevents validating a selected US store,
 returns an error instead of an empty successful result: HTTP 502 for upstream
 failure or bad data, 504 for timeouts, or 503 with `Retry-After` during an upstream
 rate-limit cooldown.
+
+## `POST /api/wishlist/items`
+
+Requires a signed-in session and the CSRF header. The session determines the user;
+the request never supplies an owner. Send 1–10 selected offers in a single batch:
+
+```json
+{
+  "items": [
+    { "storeId": "cheapshark:2", "dealId": "example%3D", "region": "US", "targetPrice": 15.00 },
+    { "storeId": "cheapshark:3", "dealId": "another%3D", "region": "US" }
+  ]
+}
+```
+
+Use the search result's `storeId`, `dealID` (sent as `dealId`), and `region`. Only
+US CheapShark listings are supported for now. `targetPrice` is optional (omitted
+or null), uses the listing's USD currency, and accepts a nonnegative amount up to
+99999999.99 with at most two decimal places. The backend verifies the seller and
+current price with CheapShark; request data cannot set the listing price.
+
+The batch is atomic. The first add creates or updates the seller product and its
+regional listing, then saves that listing for the user. Repeating a listing with the
+same target coalesces it, even if several deal IDs resolve to it. Different sellers
+remain separate, even when they share the same CheapShark product ID.
+
+The response has an `items` array with one result per distinct listing in first-seen
+order. Each result includes `status` (`added` or `alreadyPresent`), `storeId`,
+`productId`, `title`, `region`, `currency`, `url`, `currentPrice`, `targetPrice`,
+and `addedAt`. Returns `201` if any wishlist item was added or `200` if all were
+already saved. Retries preserve the original `addedAt` and target, but can refresh
+the confirmed offer price. Price history records the first observation and changes,
+not unchanged observations.
+
+Invalid input or an ineligible or mismatched seller returns `400`. Unknown deals
+return `404`. Conflicting targets on the same listing, including conflicts with
+existing saved items, return `409` without changing any row in the batch. Deal
+lookup errors and conflicts include a zero-based `itemIndex` when applicable.
+Upstream failures use the same `502`, `503`, and `504` responses as search.
 
 ## Password accounts
 

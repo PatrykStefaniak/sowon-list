@@ -14,17 +14,15 @@ import com.patryk.sowon_list.store.StoreCatalogService.RegionalStore;
 @RestController
 public class StoreController {
     private final StoreCatalogService catalog;
-    private final CheapSharkCatalog cheapShark;
 
-    StoreController(StoreCatalogService catalog, CheapSharkCatalog cheapShark) {
+    StoreController(StoreCatalogService catalog) {
         this.catalog = catalog;
-        this.cheapShark = cheapShark;
     }
 
     @GetMapping("/api/stores")
     public ResponseEntity<StoreResponse> listStores() {
         List<RegionalStore> regionalStores = catalog.regionalStores();
-        CheapSharkCatalog.Snapshot usCatalog = cheapShark.snapshot();
+        CheapSharkCatalog.Snapshot usCatalog = catalog.cheapSharkStores();
         return ResponseEntity.ok()
                 .header("CheapShark-Catalog-Status", usCatalog.status().name().toLowerCase(Locale.ROOT))
                 .body(new StoreResponse(regionalStores, usCatalog.stores()));

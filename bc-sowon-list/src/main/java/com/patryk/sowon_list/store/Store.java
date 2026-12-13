@@ -17,11 +17,17 @@ public class Store {
     @Column(nullable = false, unique = true)
     private String slug;
 
-    @Column(nullable = false, unique = true)
+    @Column(nullable = false)
     private String name;
 
     @Column(name = "base_url")
     private String baseUrl;
+
+    @Column(nullable = false)
+    private String source;
+
+    @Column(nullable = false)
+    private boolean enabled;
 
     protected Store() {
     }

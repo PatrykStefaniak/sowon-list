@@ -1,21 +1,85 @@
 package com.patryk.sowon_list.store;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
+
+import com.patryk.sowon_list.cheapshark.CheapSharkCatalog;
+import com.patryk.sowon_list.cheapshark.CheapSharkCatalog.Snapshot;
+import com.patryk.sowon_list.cheapshark.CheapSharkCatalog.Status;
+import com.patryk.sowon_list.cheapshark.CheapSharkCatalog.StoreEntry;
+import com.patryk.sowon_list.cheapshark.CheapSharkClient;
 
 @Service
 public class StoreCatalogService {
     private final StoreRepository stores;
+    private final CheapSharkCatalog cheapShark;
 
-    StoreCatalogService(StoreRepository stores) {
+    StoreCatalogService(StoreRepository stores, CheapSharkCatalog cheapShark) {
         this.stores = stores;
+        this.cheapShark = cheapShark;
     }
 
     public List<RegionalStore> regionalStores() {
-        return stores.findAllByOrderByNameAscSlugAsc().stream()
+        return stores.findAllBySourceAndEnabledTrueOrderByNameAscSlugAsc("regional").stream()
                 .map(store -> new RegionalStore(store.getSlug(), store.getName(), store.getBaseUrl(), false))
                 .toList();
+    }
+
+    public Snapshot cheapSharkStores() {
+        return filterCheapSharkSnapshot(enabledCheapSharkSlugs());
+    }
+
+    public List<String> resolveCheapSharkProviderIds(List<String> selectedSlugs) {
+        Set<String> allowed = enabledCheapSharkSlugs();
+        for (String slug : selectedSlugs) {
+            if (!allowed.contains(slug)) {
+                throw invalidStore(slug);
+            }
+        }
+        if (allowed.isEmpty()) {
+            return List.of();
+        }
+
+        Snapshot snapshot = filterCheapSharkSnapshot(allowed);
+        if (snapshot.status() == Status.UNAVAILABLE) {
+            throw snapshot.refreshFailure();
+        }
+        List<String> active = snapshot.stores().stream().map(StoreEntry::id).toList();
+        List<String> requested = selectedSlugs.isEmpty() ? active : selectedSlugs;
+        List<String> providerIds = new ArrayList<>();
+        for (String slug : requested) {
+            if (!active.contains(slug)) {
+                if (snapshot.status() == Status.STALE) {
+                    throw snapshot.refreshFailure();
+                }
+                throw invalidStore(slug);
+            }
+            providerIds.add(slug.substring(CheapSharkClient.STORE_ID_PREFIX.length()));
+        }
+        return providerIds;
+    }
+
+    private Set<String> enabledCheapSharkSlugs() {
+        return stores.findAllBySourceAndEnabledTrueOrderByNameAscSlugAsc("cheapshark").stream()
+                .map(Store::getSlug).collect(Collectors.toSet());
+    }
+
+    private Snapshot filterCheapSharkSnapshot(Set<String> allowed) {
+        Snapshot upstream = cheapShark.snapshot();
+        List<StoreEntry> available = upstream.stores().stream()
+                .filter(store -> allowed.contains(store.id()))
+                .toList();
+        return new Snapshot(available, upstream.status(), upstream.refreshFailure());
+    }
+
+    private static ResponseStatusException invalidStore(String slug) {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown or inactive CheapShark store: " + slug);
     }
 
     public record RegionalStore(String id, String name, String baseUrl, boolean searchAvailable) {

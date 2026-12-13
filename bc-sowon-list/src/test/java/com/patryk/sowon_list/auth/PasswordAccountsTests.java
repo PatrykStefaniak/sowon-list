@@ -5,7 +5,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.after;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+import java.math.BigDecimal;
 import java.net.CookieManager;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -13,6 +15,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -35,6 +38,13 @@ import org.springframework.session.Session;
 import org.springframework.session.SessionRepository;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import com.patryk.sowon_list.cheapshark.CheapSharkCatalog;
+import com.patryk.sowon_list.cheapshark.CheapSharkCatalog.Snapshot;
+import com.patryk.sowon_list.cheapshark.CheapSharkCatalog.Status;
+import com.patryk.sowon_list.cheapshark.CheapSharkCatalog.StoreEntry;
+import com.patryk.sowon_list.cheapshark.CheapSharkClient;
+import com.patryk.sowon_list.cheapshark.CheapSharkClient.DealOffer;
+
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -45,6 +55,7 @@ class PasswordAccountsTests {
     private static final String RESET_REQUEST = "/api/auth/password-reset/request";
     private static final String RESET_CONFIRM = "/api/auth/password-reset/confirm";
     private static final String DELETE_ACCOUNT = "/api/users/me";
+    private static final String ADD_WISHLIST_ITEMS = "/api/wishlist/items";
     private final String clientIp = "2001:db8::" + UUID.randomUUID().toString().substring(0, 4)
             + ":" + UUID.randomUUID().toString().substring(0, 4);
     private final String email = UUID.randomUUID() + "@example.test";
@@ -53,6 +64,10 @@ class PasswordAccountsTests {
     private int port;
     @MockitoBean
     private JavaMailSender mail;
+    @MockitoBean
+    private CheapSharkCatalog cheapSharkCatalog;
+    @MockitoBean
+    private CheapSharkClient cheapShark;
     @Autowired
     private JdbcClient jdbc;
     @Autowired
@@ -65,6 +80,11 @@ class PasswordAccountsTests {
         jdbc.sql("DELETE FROM spring_session WHERE principal_name IN (SELECT id::text FROM users WHERE email = ?)")
                 .param(email).update();
         jdbc.sql("DELETE FROM users WHERE email = ?").param(email).update();
+        jdbc.sql("""
+                DELETE FROM price_history p USING listings l, games g
+                WHERE p.listing_id = l.id AND l.game_id = g.id AND g.title = ?
+                """).param(email).update();
+        jdbc.sql("DELETE FROM listings l USING games g WHERE l.game_id = g.id AND g.title = ?").param(email).update();
         jdbc.sql("DELETE FROM games WHERE title = ?").param(email).update();
         jdbc.sql("DELETE FROM pending_signups WHERE email = ?").param(email).update();
         jdbc.sql("DELETE FROM auth_email_sends WHERE email = ?").param(email).update();
@@ -212,10 +232,15 @@ class PasswordAccountsTests {
         assertThat(secondDevice.post("/api/auth/login", credentials(email)).statusCode()).isEqualTo(200);
         assertThat(secondDevice.post(RESET_REQUEST, emailPayload()).statusCode()).isEqualTo(202);
         String recoveryToken = mailedToken(2);
-        long gameId = jdbc.sql("INSERT INTO games (title) VALUES (?) RETURNING id")
-                .param(email).query(Long.class).single();
-        jdbc.sql("INSERT INTO wishlist_items (user_id, game_id, region_code) VALUES (?, ?, 'ES')")
-                .params(userId, gameId).update();
+        long gameId = jdbc.sql("""
+                INSERT INTO games (store_id, store_product_id, title)
+                VALUES ((SELECT id FROM stores WHERE slug = 'steam'), ?, ?) RETURNING id
+                """).params(email, email).query(Long.class).single();
+        long listingId = jdbc.sql("""
+                INSERT INTO listings (game_id, region_code, url, currency)
+                VALUES (?, 'ES', 'https://example.test/game', 'EUR') RETURNING id
+                """).param(gameId).query(Long.class).single();
+        jdbc.sql("INSERT INTO wishlist_items (user_id, listing_id) VALUES (?, ?)").params(userId, listingId).update();
 
         assertThat(firstDevice.deleteAccount(null).statusCode()).isEqualTo(403);
         var deletion = firstDevice.deleteAccount(firstDevice.csrf());
@@ -228,10 +253,102 @@ class PasswordAccountsTests {
                 .param(userId).query(Integer.class).single()).isZero();
         assertThat(jdbc.sql("SELECT count(*) FROM games WHERE id = ?")
                 .param(gameId).query(Integer.class).single()).isEqualTo(1);
+        assertThat(jdbc.sql("SELECT count(*) FROM listings WHERE id = ?")
+                .param(listingId).query(Integer.class).single()).isEqualTo(1);
         assertThat(firstDevice.get("/api/auth/me").statusCode()).isEqualTo(401);
         assertThat(secondDevice.get("/api/auth/me").statusCode()).isEqualTo(401);
         assertThat(secondDevice.post(RESET_CONFIRM, reset(recoveryToken)).statusCode()).isEqualTo(401);
         assertThat(secondDevice.post("/api/auth/login", credentials(email)).statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void savesSeparateSellerListingsAndReusesThemOnRetry() throws Exception {
+        var browser = new Browser();
+        assertThat(browser.post(ADD_WISHLIST_ITEMS, "{}").statusCode()).isEqualTo(401);
+        signInForWishlist(browser);
+        String productId = String.valueOf(UUID.randomUUID().getLeastSignificantBits() & Long.MAX_VALUE);
+        when(cheapShark.lookupDeal("first+offer=")).thenReturn(
+                new DealOffer("2", productId, email, new BigDecimal("19.99"), null, null));
+        when(cheapShark.lookupDeal("second=")).thenReturn(
+                new DealOffer("3", productId, email, new BigDecimal("14.99"), null, null));
+        String batch = """
+                {"items":[
+                  {"storeId":"cheapshark:2","dealId":"first%2Boffer%3D","region":"US","targetPrice":15},
+                  {"storeId":"cheapshark:3","dealId":"second%3D","region":"US"},
+                  {"storeId":"cheapshark:2","dealId":"first+offer=","region":"US","targetPrice":15.00}
+                ]}
+                """;
+        assertThat(browser.rawPost(ADD_WISHLIST_ITEMS, batch).statusCode()).isEqualTo(403);
+        var csrf = browser.csrf();
+        var first = browser.postAsync(ADD_WISHLIST_ITEMS, batch, csrf);
+        var second = browser.postAsync(ADD_WISHLIST_ITEMS, batch, csrf);
+        var firstResult = first.get(10, TimeUnit.SECONDS);
+        var secondResult = second.get(10, TimeUnit.SECONDS);
+        assertThat(List.of(firstResult.statusCode(), secondResult.statusCode())).containsExactlyInAnyOrder(201, 200);
+        var created = firstResult.statusCode() == 201 ? firstResult : secondResult;
+        var items = json.readTree(created.body()).get("items");
+        assertThat(items.size()).isEqualTo(2);
+        assertThat(items.get(0).get("url").asString())
+                .isEqualTo("https://www.cheapshark.com/redirect?dealID=first%2Boffer%3D");
+        assertThat(items.get(1).get("storeId").asString()).isEqualTo("cheapshark:3");
+
+        when(cheapShark.lookupDeal("first+offer=")).thenReturn(
+                new DealOffer("2", productId, email, new BigDecimal("15.99"), null, null));
+        var retry = browser.post(ADD_WISHLIST_ITEMS, batch);
+        assertThat(retry.statusCode()).isEqualTo(200);
+        var firstItem = json.readTree(retry.body()).get("items").get(0);
+        assertThat(firstItem.get("status").asString()).isEqualTo("alreadyPresent");
+        assertThat(firstItem.get("addedAt").asString()).isEqualTo(items.get(0).get("addedAt").asString());
+        assertThat(jdbc.sql("""
+                SELECT s.slug, g.store_product_id, l.region_code, l.current_price
+                FROM wishlist_items w JOIN users u ON u.id = w.user_id JOIN listings l ON l.id = w.listing_id
+                JOIN games g ON g.id = l.game_id JOIN stores s ON s.id = g.store_id
+                WHERE u.email = ? ORDER BY s.slug
+                """).param(email).query((row, number) -> row.getString("slug") + "/" + row.getString("store_product_id")
+                        + "/" + row.getString("region_code") + "/" + row.getBigDecimal("current_price")).list())
+                .containsExactly("cheapshark:2/" + productId + "/US/15.99", "cheapshark:3/" + productId + "/US/14.99");
+        assertThat(jdbc.sql("""
+                SELECT p.price FROM price_history p JOIN listings l ON l.id = p.listing_id
+                JOIN games g ON g.id = l.game_id JOIN stores s ON s.id = g.store_id
+                WHERE g.title = ? AND s.slug = 'cheapshark:2' ORDER BY p.id
+                """).param(email).query(BigDecimal.class).list())
+                .containsExactly(new BigDecimal("19.99"), new BigDecimal("15.99"));
+    }
+
+    @Test
+    void rejectsMismatchedSellersAndRollsBackAWholeBatchOnConflict() throws Exception {
+        var browser = new Browser();
+        signInForWishlist(browser);
+        String productId = String.valueOf(UUID.randomUUID().getLeastSignificantBits() & Long.MAX_VALUE);
+        when(cheapShark.lookupDeal("a")).thenReturn(new DealOffer("2", productId, email, BigDecimal.TEN, null, null));
+        when(cheapShark.lookupDeal("b")).thenReturn(new DealOffer("3", productId, email, BigDecimal.TEN, null, null));
+        assertThat(browser.post(ADD_WISHLIST_ITEMS, """
+                {"items":[{"storeId":"cheapshark:3","dealId":"a","region":"US"}]}
+                """).statusCode()).isEqualTo(400);
+        assertThat(browser.post(ADD_WISHLIST_ITEMS, """
+                {"items":[{"storeId":"cheapshark:3","dealId":"b","region":"US"}]}
+                """).statusCode()).isEqualTo(201);
+        var conflict = browser.post(ADD_WISHLIST_ITEMS, """
+                {"items":[
+                  {"storeId":"cheapshark:2","dealId":"a","region":"US"},
+                  {"storeId":"cheapshark:3","dealId":"b","region":"US","targetPrice":5}
+                ]}
+                """);
+        assertThat(conflict.statusCode()).isEqualTo(409);
+        assertThat(json.readTree(conflict.body()).get("itemIndex").asInt()).isEqualTo(1);
+        assertThat(jdbc.sql("""
+                SELECT s.slug FROM games g JOIN stores s ON s.id = g.store_id WHERE g.title = ?
+                """).param(email).query(String.class).list()).containsExactly("cheapshark:3");
+    }
+
+    private void signInForWishlist(Browser browser) throws Exception {
+        assertThat(browser.post("/api/auth/register", credentials(email)).statusCode()).isEqualTo(202);
+        assertThat(browser.post("/api/auth/verify-email", confirmation(mailedToken(1), PASSWORD)).statusCode())
+                .isEqualTo(201);
+        when(cheapSharkCatalog.snapshot()).thenReturn(new Snapshot(
+                List.of(new StoreEntry("cheapshark:2", "GamersGate", "US"),
+                        new StoreEntry("cheapshark:3", "GreenManGaming", "US")),
+                Status.FRESH, null));
     }
 
     private static <S extends Session> void ageSignIn(SessionRepository<S> sessions, String sessionId) {

@@ -3,6 +3,7 @@ package com.patryk.sowon_list.cheapshark;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -23,7 +24,9 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.util.UriBuilder;
+import org.springframework.web.util.UriUtils;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
@@ -35,6 +38,8 @@ public class CheapSharkClient {
 
     private static final ParameterizedTypeReference<List<Shop>> SHOPS = new ParameterizedTypeReference<>() {};
     private static final ParameterizedTypeReference<List<Deal>> DEALS = new ParameterizedTypeReference<>() {};
+    private static final ParameterizedTypeReference<DealDetails> DEAL_DETAILS = new ParameterizedTypeReference<>() {};
+    private static final BigDecimal MAX_LISTING_PRICE = new BigDecimal("99999999.99");
     private static final Duration DEFAULT_BACKOFF = Duration.ofSeconds(30);
     // CheapShark treats upperPrice=50 as no limit. Apply the exact cap locally too.
     private static final BigDecimal UNLIMITED_PRICE = BigDecimal.valueOf(50);
@@ -86,6 +91,19 @@ public class CheapSharkClient {
                 .toList();
     }
 
+    public DealOffer lookupDeal(String decodedDealId) {
+        DealDetails details = get(http.get().uri(uri -> uri.path("/deals")
+                .queryParam("id", "{dealId}").build(Map.of("dealId", decodedDealId))), DEAL_DETAILS, true);
+        if (details.gameInfo() == null || !details.gameInfo().isValid()) {
+            throw new UnavailableException(HttpStatus.BAD_GATEWAY, null, null);
+        }
+        return details.gameInfo();
+    }
+
+    public static String redirectUrl(String decodedDealId) {
+        return "https://www.cheapshark.com/redirect?dealID=" + UriUtils.encode(decodedDealId, StandardCharsets.UTF_8);
+    }
+
     private static UriBuilder dealsUri(UriBuilder uri, List<String> providerIds, BigDecimal maxPrice) {
         uri.path("/deals")
                 .queryParam("title", "{title}")
@@ -103,18 +121,26 @@ public class CheapSharkClient {
         return uri;
     }
 
-    private <T> List<T> get(RestClient.RequestHeadersSpec<?> request, ParameterizedTypeReference<List<T>> type) {
+    private <T> T get(RestClient.RequestHeadersSpec<?> request, ParameterizedTypeReference<T> type) {
+        return get(request, type, false);
+    }
+
+    private <T> T get(RestClient.RequestHeadersSpec<?> request, ParameterizedTypeReference<T> type,
+            boolean dealLookup) {
         Instant retryAt = blockedUntil.get();
         if (clock.instant().isBefore(retryAt)) {
             throw new UnavailableException(HttpStatus.SERVICE_UNAVAILABLE, retryAt, null);
         }
         try {
-            List<T> body = request.retrieve().body(type);
+            T body = request.retrieve().body(type);
             if (body == null) {
                 throw new UnavailableException(HttpStatus.BAD_GATEWAY, null, null);
             }
             return body;
         } catch (RestClientResponseException failure) {
+            if (dealLookup && failure.getStatusCode().value() == 404) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "CheapShark deal not found.");
+            }
             if (failure.getStatusCode().value() == 429) {
                 HttpHeaders headers = failure.getResponseHeaders();
                 String retryAfter = headers == null ? null : headers.getFirst(HttpHeaders.RETRY_AFTER);
@@ -130,6 +156,19 @@ public class CheapSharkClient {
             throw new UnavailableException(status, null, failure);
         } catch (RestClientException failure) {
             throw new UnavailableException(HttpStatus.BAD_GATEWAY, null, failure);
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record DealDetails(DealOffer gameInfo) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record DealOffer(String storeID, String gameID, String name, BigDecimal salePrice, String thumb,
+            Long releaseDate) {
+        boolean isValid() {
+            return isProviderId(storeID) && isProviderId(gameID) && name != null && !name.isBlank()
+                    && salePrice != null && salePrice.signum() >= 0 && salePrice.compareTo(MAX_LISTING_PRICE) <= 0
+                    && salePrice.stripTrailingZeros().scale() <= 2;
         }
     }
 

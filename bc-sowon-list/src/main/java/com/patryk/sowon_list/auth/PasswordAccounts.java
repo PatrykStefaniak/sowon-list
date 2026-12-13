@@ -23,7 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
-class PasswordAccounts {
+public class PasswordAccounts {
     private static final String VERIFICATION = "signup_verification";
     private static final String RECOVERY = "password_reset";
     private static final List<Duration> RESEND_DELAYS = List.of(
@@ -240,7 +240,7 @@ class PasswordAccounts {
 
     record RecoveryResult(long userId, String email) {}
 
-    record AccountPrincipal(long id, String email, long credentialVersion) implements Principal, Serializable {
+    public record AccountPrincipal(long id, String email, long credentialVersion) implements Principal, Serializable {
         @Override
         public String getName() {
             // Spring Session indexes sessions by an immutable internal ID, not an email

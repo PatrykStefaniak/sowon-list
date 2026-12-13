@@ -21,6 +21,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.server.ResponseStatusException;
 
 import com.patryk.sowon_list.cheapshark.CheapSharkCatalog.Status;
 import com.patryk.sowon_list.cheapshark.CheapSharkClient.UnavailableException;
@@ -58,7 +59,8 @@ class CheapSharkTests {
 
         when(clock.instant()).thenReturn(START.plusSeconds(900));
         assertThat(catalog.snapshot().status()).isEqualTo(Status.STALE);
-        assertThat(catalog.resolveProviderIds(List.of("cheapshark:1"))).containsExactly("1");
+        assertThat(catalog.snapshot().stores()).extracting(CheapSharkCatalog.StoreEntry::id)
+                .containsExactly("cheapshark:1");
 
         when(clock.instant()).thenReturn(START.plusSeconds(86400));
         assertThat(catalog.snapshot().status()).isEqualTo(Status.UNAVAILABLE);
@@ -109,6 +111,25 @@ class CheapSharkTests {
                 () -> client.searchDeals("Example", List.of(), null));
         assertThat(timeout.status()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT);
         assertThat(malformed.status()).isEqualTo(HttpStatus.BAD_GATEWAY);
+        http.verify();
+    }
+
+    @Test
+    void looksUpADealWithItsIdEncodedOnceAndDistinguishesMissingOffers() {
+        http.expect(requestTo(BASE_URL + "/deals?id=Ab%2B%2F%3D")).andRespond(withSuccess("""
+                {"gameInfo":{"storeID":"2","gameID":"42","name":"Example","salePrice":"9.99","steamAppID":"620"}}
+                """, MediaType.APPLICATION_JSON));
+        http.expect(requestTo(BASE_URL + "/deals?id=missing")).andRespond(withStatus(HttpStatus.NOT_FOUND));
+        http.expect(requestTo(BASE_URL + "/deals?id=bad")).andRespond(withSuccess("""
+                {"gameInfo":{"storeID":"2","gameID":"42","name":"Example","salePrice":"1.999"}}
+                """, MediaType.APPLICATION_JSON));
+
+        assertThat(client.lookupDeal("Ab+/=").gameID()).isEqualTo("42");
+        assertThat(CheapSharkClient.redirectUrl("Ab+/=")).endsWith("dealID=Ab%2B%2F%3D");
+        assertThat(catchThrowableOfType(ResponseStatusException.class, () -> client.lookupDeal("missing"))
+                .getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(catchThrowableOfType(UnavailableException.class, () -> client.lookupDeal("bad")).status())
+                .isEqualTo(HttpStatus.BAD_GATEWAY);
         http.verify();
     }
 }

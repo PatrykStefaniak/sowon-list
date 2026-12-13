@@ -5,5 +5,5 @@ import java.util.List;
 import org.springframework.data.repository.Repository;
 
 interface StoreRepository extends Repository<Store, Long> {
-    List<Store> findAllByOrderByNameAscSlugAsc();
+    List<Store> findAllBySourceAndEnabledTrueOrderByNameAscSlugAsc(String source);
 }

@@ -101,76 +101,77 @@ CREATE TABLE spring_session_attributes (
 );
 
 -- ---------------------------------------------------------------
--- games: cache of metadata (e.g. from IGDB), filled on demand
+-- stores
+-- ---------------------------------------------------------------
+CREATE TABLE stores (
+    id        BIGINT  GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    slug      TEXT    NOT NULL UNIQUE,
+    name      TEXT    NOT NULL,
+    base_url  TEXT,
+    has_api   BOOLEAN NOT NULL DEFAULT false,
+    source    TEXT    NOT NULL CHECK (source IN ('regional', 'cheapshark')),
+    enabled   BOOLEAN NOT NULL DEFAULT true,
+    CHECK ((source = 'cheapshark' AND slug COLLATE "C" ~ '^cheapshark:[0-9]+$')
+        OR (source = 'regional' AND slug NOT LIKE 'cheapshark:%')),
+    UNIQUE (source, name)
+);
+
+-- ---------------------------------------------------------------
+-- games: one product at one store, independent of market
 -- ---------------------------------------------------------------
 CREATE TABLE games (
-    id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    igdb_id       BIGINT UNIQUE,              -- external id, NULL if added manually
-    title         TEXT        NOT NULL,
-    cover_url     TEXT,
-    release_date  DATE,
-    summary       TEXT,
-    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+    id                BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    store_id          BIGINT      NOT NULL REFERENCES stores (id) ON DELETE RESTRICT,
+    store_product_id  TEXT        NOT NULL,  -- CheapShark game ID or direct retailer product ID
+    title             TEXT        NOT NULL,
+    cover_url         TEXT,
+    release_date      DATE,
+    summary           TEXT,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (store_id, store_product_id)
 );
 
 CREATE INDEX games_title_idx ON games (lower(title));
 
 -- ---------------------------------------------------------------
--- stores
+-- listings: the product's current offer in one market
 -- ---------------------------------------------------------------
-CREATE TABLE stores (
-    id        BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    slug      TEXT    NOT NULL UNIQUE,
-    name      TEXT    NOT NULL UNIQUE,
-    base_url  TEXT,
-    has_api   BOOLEAN NOT NULL DEFAULT false   -- false = needs scraping
-);
-
--- ---------------------------------------------------------------
--- wishlist_items: which user wants which game, and in which pricing market
--- ---------------------------------------------------------------
-CREATE TABLE wishlist_items (
-    user_id       BIGINT        NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-    game_id       BIGINT        NOT NULL REFERENCES games (id) ON DELETE CASCADE,
-    region_code   TEXT          NOT NULL CHECK (region_code COLLATE "C" ~ '^[A-Z]{2}$'),
-    target_price  NUMERIC(10,2) CHECK (target_price IS NULL OR target_price >= 0),
-    added_at      TIMESTAMPTZ   NOT NULL DEFAULT now(),
-    PRIMARY KEY (user_id, game_id)             -- a user can't add the same game twice
-);
-
--- Which markets have wishlist demand for this game?
-CREATE INDEX wishlist_items_game_region_idx ON wishlist_items (game_id, region_code);
-
--- ---------------------------------------------------------------
--- store_listings: "game X sold at store Y in market Z"
--- ---------------------------------------------------------------
-CREATE TABLE store_listings (
+CREATE TABLE listings (
     id                BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    game_id           BIGINT        NOT NULL REFERENCES games (id)  ON DELETE CASCADE,
-    store_id          BIGINT        NOT NULL REFERENCES stores (id) ON DELETE CASCADE,
-    store_product_id  TEXT          NOT NULL,  -- the store's own id (e.g. Steam app id)
+    game_id           BIGINT        NOT NULL REFERENCES games (id) ON DELETE RESTRICT,
     region_code       TEXT          NOT NULL CHECK (region_code COLLATE "C" ~ '^[A-Z]{2}$'),
     url               TEXT          NOT NULL,
-    current_price     NUMERIC(10,2) CHECK (current_price IS NULL OR current_price >= 0),
     currency          CHAR(3)       NOT NULL,
+    current_price     NUMERIC(10,2) CHECK (current_price IS NULL OR current_price >= 0),
     is_available      BOOLEAN       NOT NULL DEFAULT true,
     last_checked_at   TIMESTAMPTZ,
     next_check_at     TIMESTAMPTZ   NOT NULL DEFAULT now(),
-    UNIQUE (store_id, store_product_id, region_code)
+    UNIQUE (game_id, region_code)
 );
 
-CREATE INDEX store_listings_game_region_idx ON store_listings (game_id, region_code);
-
--- Scheduler query: WHERE next_check_at <= now() ORDER BY next_check_at LIMIT n
-CREATE INDEX store_listings_next_check_idx ON store_listings (next_check_at);
+-- Scheduler will consider due listings only while a wishlist references them.
+CREATE INDEX listings_next_check_idx ON listings (next_check_at);
 
 -- ---------------------------------------------------------------
--- price_history: append a row ONLY when the price changes
+-- wishlist_items: a user tracks a specific listing
+-- ---------------------------------------------------------------
+CREATE TABLE wishlist_items (
+    user_id       BIGINT        NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    listing_id    BIGINT        NOT NULL REFERENCES listings (id) ON DELETE RESTRICT,
+    target_price  NUMERIC(10,2) CHECK (target_price IS NULL OR target_price >= 0),
+    added_at      TIMESTAMPTZ   NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, listing_id)
+);
+
+CREATE INDEX wishlist_items_listing_idx ON wishlist_items (listing_id);
+
+-- ---------------------------------------------------------------
+-- price_history: append the first observation, then only changes
 -- ---------------------------------------------------------------
 CREATE TABLE price_history (
     id           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    listing_id   BIGINT        NOT NULL REFERENCES store_listings (id) ON DELETE CASCADE,
+    listing_id   BIGINT        NOT NULL REFERENCES listings (id) ON DELETE RESTRICT,
     price        NUMERIC(10,2) NOT NULL CHECK (price >= 0),
     currency     CHAR(3)       NOT NULL,
     recorded_at  TIMESTAMPTZ   NOT NULL DEFAULT now()
@@ -182,7 +183,20 @@ CREATE INDEX price_history_listing_time_idx ON price_history (listing_id, record
 -- ---------------------------------------------------------------
 -- Seed data
 -- ---------------------------------------------------------------
-INSERT INTO stores (slug, name, base_url, has_api) VALUES
-    ('steam',      'Steam',      'https://store.steampowered.com', true),
-    ('gog',        'GOG',        'https://www.gog.com',            false),
-    ('epic-games', 'Epic Games', 'https://store.epicgames.com',    false);
+INSERT INTO stores (slug, name, base_url, has_api, source) VALUES
+    ('steam',      'Steam',      'https://store.steampowered.com', true,  'regional'),
+    ('gog',        'GOG',        'https://www.gog.com',            false, 'regional'),
+    ('epic-games', 'Epic Games Store', 'https://store.epicgames.com',    false, 'regional');
+
+-- Active sellers outside the regional catalog. Steam (1), GOG (7), and Epic (25) are excluded.
+INSERT INTO stores (slug, name, source) VALUES
+    ('cheapshark:2',  'GamersGate',     'cheapshark'),
+    ('cheapshark:3',  'GreenManGaming', 'cheapshark'),
+    ('cheapshark:13', 'Uplay',          'cheapshark'),
+    ('cheapshark:15', 'Fanatical',      'cheapshark'),
+    ('cheapshark:21', 'WinGameStore',   'cheapshark'),
+    ('cheapshark:23', 'GameBillet',     'cheapshark'),
+    ('cheapshark:27', 'Gamesplanet',    'cheapshark'),
+    ('cheapshark:30', 'IndieGala',      'cheapshark'),
+    ('cheapshark:32', 'AllYouPlay',     'cheapshark'),
+    ('cheapshark:35', 'DreamGame',      'cheapshark');

@@ -12,7 +12,6 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
-import com.patryk.sowon_list.cheapshark.CheapSharkCatalog;
 import com.patryk.sowon_list.cheapshark.CheapSharkClient;
 import com.patryk.sowon_list.cheapshark.CheapSharkClient.Deal;
 import com.patryk.sowon_list.store.StoreCatalogService;
@@ -24,13 +23,10 @@ class DealSearchService {
     private static final BigDecimal HALF = new BigDecimal("0.5");
 
     private final StoreCatalogService storeCatalog;
-    private final CheapSharkCatalog cheapSharkCatalog;
     private final CheapSharkClient cheapShark;
 
-    DealSearchService(StoreCatalogService storeCatalog, CheapSharkCatalog cheapSharkCatalog,
-            CheapSharkClient cheapShark) {
+    DealSearchService(StoreCatalogService storeCatalog, CheapSharkClient cheapShark) {
         this.storeCatalog = storeCatalog;
-        this.cheapSharkCatalog = cheapSharkCatalog;
         this.cheapShark = cheapShark;
     }
 
@@ -52,7 +48,8 @@ class DealSearchService {
         boolean usSearch = CheapSharkClient.REGION.equals(region);
         if (storeIds.isEmpty()) {
             if (usSearch) {
-                return searchCheapShark(query, List.of(), maxPrice, List.of());
+                return searchCheapShark(query, storeCatalog.resolveCheapSharkProviderIds(List.of()), maxPrice,
+                        List.of());
             }
             return new SearchResponse(List.of(), storeCatalog.regionalStores().stream()
                     .map(store -> unsearched(store.id()))
@@ -79,7 +76,7 @@ class DealSearchService {
         if (cheapSharkIds.isEmpty()) {
             return new SearchResponse(List.of(), unsearchedStores);
         }
-        List<String> providerIds = cheapSharkCatalog.resolveProviderIds(cheapSharkIds);
+        List<String> providerIds = storeCatalog.resolveCheapSharkProviderIds(cheapSharkIds);
         return searchCheapShark(query, providerIds, maxPrice, unsearchedStores);
     }
 
@@ -97,6 +94,9 @@ class DealSearchService {
 
     private SearchResponse searchCheapShark(String title, List<String> providerIds, BigDecimal maxPrice,
             List<UnsearchedStore> unsearchedStores) {
+        if (providerIds.isEmpty()) {
+            return new SearchResponse(List.of(), unsearchedStores);
+        }
         List<DealResponse> deals = cheapShark.searchDeals(title, providerIds, maxPrice).stream()
                 .map(DealSearchService::toResponse)
                 .toList();
