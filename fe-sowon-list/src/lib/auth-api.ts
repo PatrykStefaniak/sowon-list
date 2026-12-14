@@ -1,11 +1,11 @@
 import { z } from "zod";
+import { requestWithCsrf } from "@/lib/csrf-api";
 
 const accountSchema = z.object({
   email: z.string(),
   accountId: z.string(),
   signInMethod: z.enum(["password", "google"]),
 });
-const csrfSchema = z.object({ headerName: z.string(), token: z.string() });
 const emailRequestSchema = z.object({ resendAfterSeconds: z.int().nonnegative() });
 const authErrorSchema = z.object({ code: z.string() });
 
@@ -31,24 +31,6 @@ export class AuthRequestError extends Error {
     super("Account request failed.");
   }
 }
-
-const requestWithCsrf = async (
-  path: string,
-  options: RequestInit & { headers?: Record<string, string> },
-) => {
-  const csrfResponse = await fetch("/api/auth/csrf", authReadOptions);
-  if (!csrfResponse.ok) throw new Error("Could not get a CSRF token.");
-  const { headerName, token } = csrfSchema.parse(await csrfResponse.json());
-
-  return fetch(path, {
-    ...options,
-    headers: {
-      Accept: "application/json",
-      ...options.headers,
-      [headerName]: token,
-    },
-  });
-};
 
 const postAuth = async (path: string, body?: Record<string, string>) => {
   const response = await requestWithCsrf(`/api/auth/${path}`, {
