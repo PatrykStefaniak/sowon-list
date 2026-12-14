@@ -1,7 +1,7 @@
 # Sowon List frontend
 
 Sowon List provides title-based deal search, price and discount filters, and a
-localStorage wishlist with target prices and discounts.
+an account wishlist with target prices.
 
 This app uses React, TypeScript, TanStack Router, React Query, shadcn components,
 and SCSS. Tailwind supplies the utility styles used by the shadcn components.
@@ -33,7 +33,10 @@ catalog IDs such as `cheapshark:1`; old numeric IDs still work. Saved deal links
 still redirect through CheapShark.
 The app can show a cached copy of both groups while refreshing or if the
 request fails.
-Wishlist data still uses the browser's `sowon-wishlist` localStorage key.
+The signed-in wishlist is loaded and saved through `/api/wishlist/items`.
+Search is public. Wishlist writes use the session cookie and a CSRF token.
+Saved prices and availability are stored snapshots, not live checks. The old
+browser-local wishlist is not imported; add those listings again while signed in.
 
 For local signup and password recovery testing, run an SMTP capture service
 such as Mailpit on port 1025. The confirmation email opens

@@ -31,7 +31,7 @@
   }
   &__targets {
     display: grid;
-    grid-template-columns: auto 1fr 1fr;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 0.4rem;
     align-items: center;
     color: theme.$green-dim;
@@ -61,5 +61,9 @@
   cursor: pointer;
   &:hover {
     color: theme.$warn;
+  }
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 }

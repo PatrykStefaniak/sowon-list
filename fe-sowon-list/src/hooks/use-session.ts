@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getCurrentAccount, type Account } from "@/lib/auth-api";
 
-const sessionKey = ["current-account"] as const;
+export const sessionKey = ["current-account"] as const;
 
 export const useSession = () => {
   const session = useQuery({

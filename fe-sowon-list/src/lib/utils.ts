@@ -4,6 +4,3 @@ import { twMerge } from "tailwind-merge";
 export const cn = (...inputs: ClassValue[]) => {
   return twMerge(clsx(inputs));
 };
-
-export const parseOptionalNumber = (value: string) =>
-  value.trim() === "" || Number.isNaN(Number(value)) ? undefined : Number(value);

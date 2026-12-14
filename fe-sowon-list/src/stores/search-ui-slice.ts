@@ -6,10 +6,12 @@ type StoreDraft = { identity: string; picked: string[] };
 const initialState: {
   identity: string | null;
   selectedIds: string[];
+  selectionVersion: number;
   storeDraft: StoreDraft | null;
 } = {
   identity: null,
   selectedIds: [],
+  selectionVersion: 0,
   storeDraft: null,
 };
 
@@ -22,6 +24,7 @@ export const searchUiSlice = createSlice({
       if (state.identity === payload) return;
       state.identity = payload;
       state.selectedIds = [];
+      state.selectionVersion++;
     },
     storeToggled: (
       state,
@@ -43,11 +46,21 @@ export const searchUiSlice = createSlice({
     },
     selectionCleared: (state) => {
       if (state.selectedIds.length) state.selectedIds = [];
+      state.selectionVersion++;
+    },
+    savedDealsDeselected: (
+      state,
+      { payload }: PayloadAction<{ selectionVersion: number; ids: string[] }>,
+    ) => {
+      if (state.selectionVersion !== payload.selectionVersion) return;
+      const saved = new Set(payload.ids);
+      state.selectedIds = state.selectedIds.filter((id) => !saved.has(id));
     },
     dealToggled: (state, { payload }: PayloadAction<{ identity: string; id: string }>) => {
       if (state.identity !== payload.identity) {
         state.identity = payload.identity;
         state.selectedIds = [];
+        state.selectionVersion++;
       }
       const index = state.selectedIds.indexOf(payload.id);
       if (index === -1) state.selectedIds.push(payload.id);

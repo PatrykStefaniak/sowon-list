@@ -9,6 +9,7 @@ export const requestWithCsrf = async (
   const csrfResponse = await fetch("/api/auth/csrf", {
     cache: "no-store",
     headers: { Accept: "application/json" },
+    ...(options.signal && { signal: options.signal }),
   });
   if (!csrfResponse.ok) throw new Error("Could not get a CSRF token.");
   const { headerName, token } = csrfSchema.parse(await csrfResponse.json());

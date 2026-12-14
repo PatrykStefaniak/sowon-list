@@ -1,34 +1,44 @@
-import { z } from "zod";
+import type { Deal } from "@/lib/deals-api";
+import {
+  WishlistRequestError,
+  type WishlistItem,
+  type WishlistListingKey,
+} from "@/lib/wishlist-api";
 
-const wishItemSchema = z.object({
-  dealID: z.string().refine((id) => {
-    try {
-      decodeURIComponent(id);
-      return true;
-    } catch {
-      return false;
-    }
-  }),
-  title: z.string(),
-  storeID: z.string(),
-  thumb: z.string(),
-  price: z.number(),
-  normalPrice: z.number(),
-  savings: z.number(),
-  targetPrice: z.number().optional(),
-  targetDiscount: z.number().optional(),
-});
+export const wishlistListingId = ({ storeId, productId, region }: WishlistListingKey) =>
+  JSON.stringify([storeId, productId, region]);
 
-export type WishItem = z.infer<typeof wishItemSchema>;
+export const dealListingId = ({ storeId, gameID, region }: Deal) =>
+  wishlistListingId({ storeId, productId: gameID, region });
 
-/** An item hits its target when every target the user set is met. No targets = no alert. */
-export const meetsTarget = (
-  item: Pick<WishItem, "price" | "savings" | "targetPrice" | "targetDiscount">,
-): boolean => {
-  if (item.targetPrice === undefined && item.targetDiscount === undefined) return false;
-  if (item.targetPrice !== undefined && item.price > item.targetPrice) return false;
-  if (item.targetDiscount !== undefined && item.savings < item.targetDiscount) return false;
-  return true;
+export const meetsTarget = ({
+  currentPrice,
+  targetPrice,
+  isAvailable,
+}: Pick<WishlistItem, "currentPrice" | "targetPrice" | "isAvailable">) =>
+  isAvailable && currentPrice !== null && targetPrice !== null && currentPrice <= targetPrice;
+
+export const parseWishlistTarget = (value: string): number | null | undefined => {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(trimmed)) return undefined;
+  const amount = Number(trimmed);
+  return amount <= 99999999.99 ? amount : undefined;
+};
+
+export const wishlistWriteMessage = (error: unknown, fallback: string) => {
+  if (!(error instanceof WishlistRequestError)) return fallback;
+  if (error.status === 401) return "Your session expired. Sign in again to change your wishlist.";
+  if (error.status === 403)
+    return "Could not authorize the change. Check your session and try again.";
+  return fallback;
+};
+
+export const wishlistRetryAt = (retryAfter: string | null, now: number) => {
+  if (!retryAfter) return now;
+  const value = retryAfter.trim();
+  const until = /^\d+$/.test(value) ? now + Number(value) * 1000 : Date.parse(value);
+  return Number.isFinite(until) ? Math.max(now, until) : now;
 };
 
 /** Search-result filter: max price and minimum discount, each optional. */
@@ -40,32 +50,4 @@ export const passesFilters = (
   if (maxPrice !== undefined && d.salePrice > maxPrice) return false;
   if (minDiscount !== undefined && d.savings < minDiscount) return false;
   return true;
-};
-
-const key = "sowon-wishlist";
-
-export const loadWishlist = (): WishItem[] => {
-  if (typeof window === "undefined") return [];
-  try {
-    const saved: unknown = JSON.parse(window.localStorage.getItem(key) ?? "[]");
-    if (!Array.isArray(saved)) return [];
-
-    const items = new Map<string, WishItem>();
-    for (const entry of saved) {
-      const { success, data } = wishItemSchema.safeParse(entry);
-      if (success && !items.has(data.dealID)) items.set(data.dealID, data);
-    }
-    return [...items.values()];
-  } catch {
-    return [];
-  }
-};
-
-export const saveWishlist = (items: WishItem[]) => {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(key, JSON.stringify(items));
-  } catch {
-    // The guest wishlist remains usable in memory if storage is unavailable.
-  }
 };

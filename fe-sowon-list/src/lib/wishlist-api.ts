@@ -2,6 +2,7 @@ import { z } from "zod";
 import { requestWithCsrf } from "@/lib/csrf-api";
 
 const itemsPath = "/api/wishlist/items";
+export const MAX_WISHLIST_BATCH_SIZE = 10;
 const dateTimeSchema = z.iso.datetime({ offset: true });
 const listingSchema = z.object({
   storeId: z.string(),
@@ -76,8 +77,11 @@ export const getWishlistItems = async (signal: AbortSignal) => {
   return wishlistResponseSchema.parse(await response.json()).items;
 };
 
-export const addWishlistItems = async (offers: readonly WishlistAddOffer[]) => {
-  if (offers.length < 1 || offers.length > 10) {
+export const addWishlistItems = async (
+  offers: readonly WishlistAddOffer[],
+  signal?: AbortSignal,
+) => {
+  if (offers.length < 1 || offers.length > MAX_WISHLIST_BATCH_SIZE) {
     throw new RangeError("A wishlist batch must contain 1–10 offers.");
   }
 
@@ -91,22 +95,34 @@ export const addWishlistItems = async (offers: readonly WishlistAddOffer[]) => {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ items }),
+    ...(signal && { signal }),
   });
   await requireSuccess(response);
   return addResponseSchema.parse(await response.json()).items;
 };
 
-export const updateWishlistTarget = async (key: WishlistListingKey, targetPrice: number | null) => {
+export const updateWishlistTarget = async (
+  key: WishlistListingKey,
+  targetPrice: number | null,
+  signal?: AbortSignal,
+) => {
   const response = await requestWithCsrf(listingPath(key), {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ targetPrice }),
+    ...(signal && { signal }),
   });
   await requireSuccess(response);
   return wishlistItemSchema.parse(await response.json());
 };
 
-export const deleteWishlistItem = async (key: WishlistListingKey): Promise<void> => {
-  const response = await requestWithCsrf(listingPath(key), { method: "DELETE" });
+export const deleteWishlistItem = async (
+  key: WishlistListingKey,
+  signal?: AbortSignal,
+): Promise<void> => {
+  const response = await requestWithCsrf(listingPath(key), {
+    method: "DELETE",
+    ...(signal && { signal }),
+  });
   await requireSuccess(response, response.status === 204);
 };

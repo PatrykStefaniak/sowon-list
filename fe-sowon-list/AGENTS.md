@@ -22,13 +22,14 @@ the task explicitly requires work in the sibling backend project.
 | `src/routes/__root.tsx`                     | Query and Redux providers, route boundaries.                                  |
 | `src/features/wishlist/wishlist-page.tsx`   | Compose the page and coordinate shared search, selection, and wishlist state. |
 | `src/features/wishlist/wishlist-queries.ts` | Deal search hook.                                                             |
+| `src/features/wishlist/use-wishlist.ts`     | Account-scoped wishlist query and writes.                                      |
 | `src/components/common/`                    | Reusable UI primitives and controls.                                          |
 | `src/components/layout/`                    | Header and application error/not-found views.                                 |
 | `src/components/search/`                    | Search form, store selection, and filters.                                    |
 | `src/components/results/`                   | Results panel and deal rows.                                                  |
 | `src/components/wishlist/`                  | Wishlist panel, items, and target inputs.                                     |
 | `src/hooks/`                                | Shared hooks.                                                                 |
-| `src/lib/`                                  | Utilities, wishlist persistence and rules, API clients and schemas.           |
+| `src/lib/`                                  | Utilities, wishlist rules, API clients and schemas.                           |
 | `src/test/`                                 | Vitest tests and jsdom setup.                                                 |
 
 Organize components by the part of the page they serve. Place reusable controls
@@ -80,10 +81,10 @@ resolves to `@/components/common`; keep it aligned with component locations.
 - Keep query definitions and query keys shared between preloading and rendering
   when using a route preload. Deal search uses `skipToken` until a search is submitted.
 - Keep the QueryClient and Redux store scoped to the router instance.
-- Preserve the `sowon-wishlist` localStorage key and saved item compatibility unless a task
-  explicitly includes a migration.
-- Preserve wishlist deduplication by deal ID. A target is hit only when every
-  configured target is met; no configured targets means no target alert.
+- Saved wishlist data belongs to the signed-in account and comes only from the
+  wishlist API. Do not persist it in browser storage or import the legacy wishlist.
+- Identify saved listings by `(storeId, productId, region)`. A target is hit only
+  when the listing is available and its known stored price meets the saved target.
 - Preserve the difference between editable search input and submitted queries,
   client-side price/discount filters, and selection of visible deals for adding
   to the wishlist unless asked to change behavior.

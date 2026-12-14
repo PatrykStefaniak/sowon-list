@@ -1,37 +1,56 @@
+import { useState } from "react";
 import { Trash2, ExternalLink } from "lucide-react";
-import { meetsTarget } from "@/lib/wishlist";
+import { meetsTarget, wishlistWriteMessage } from "@/lib/wishlist";
 import { WishlistTargets, type WishlistTargetsProps } from "./wishlist-targets";
 type WishlistItemProps = WishlistTargetsProps & {
-  onRemove: (id: string) => void;
+  onRemove: () => Promise<boolean>;
 };
-export const WishlistItem = ({ item, onRemove, onUpdate }: WishlistItemProps) => {
+export const WishlistItem = ({ item, disabled, onRemove, onUpdate }: WishlistItemProps) => {
+  const [removeError, setRemoveError] = useState<string>();
   const hit = meetsTarget(item);
+  const { currency, currentPrice } = item;
+  const price =
+    currentPrice === null
+      ? "Price unknown"
+      : new Intl.NumberFormat(undefined, { style: "currency", currency }).format(currentPrice);
+
+  const remove = async () => {
+    setRemoveError(undefined);
+    try {
+      await onRemove();
+    } catch (error) {
+      setRemoveError(wishlistWriteMessage(error, "Could not remove this listing. Try again."));
+    }
+  };
   return (
     <li className={`wish ${hit ? "wish--hit" : ""}`}>
       <div className="wish__top">
         <div className="wish__title">{item.title}</div>
         <button
+          type="button"
           className="icon-btn"
           aria-label={`Remove ${item.title}`}
-          onClick={() => onRemove(item.dealID)}
+          disabled={disabled}
+          onClick={() => void remove()}
         >
           <Trash2 size={14} />
         </button>
       </div>
       <div className="deal__meta">
-        ${item.price.toFixed(2)}
-        {item.savings > 0 && <span className="discount">-{item.savings}%</span>}
-        <a
-          href={`https://www.cheapshark.com/redirect?dealID=${encodeURIComponent(decodeURIComponent(item.dealID))}`}
-          target="_blank"
-          rel="noreferrer"
-          aria-label="Open in store"
-        >
+        <span>{item.storeName}</span>
+        <span>{price}</span>
+        {!item.isAvailable && <span>Unavailable</span>}
+        <a href={item.url} target="_blank" rel="noreferrer" aria-label="Open in store">
           <ExternalLink size={12} />
         </a>
       </div>
-      <WishlistTargets item={item} onUpdate={onUpdate} />
-      {hit && <div className="wish__hit">&gt; TARGET HIT — buy now</div>}
+      <WishlistTargets item={item} disabled={disabled} onUpdate={onUpdate} />
+      {removeError && (
+        <p className="error" role="alert">
+          {removeError}
+        </p>
+      )}
+      {hit && <div className="wish__hit">&gt; TARGET HIT</div>}
     </li>
   );
 };
