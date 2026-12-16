@@ -10,7 +10,7 @@ import {
 import { useSessionActions } from "@/hooks/use-session";
 import { AuthRequestError, confirmPasswordReset } from "@/lib/auth-api";
 import { getNewPasswordError } from "@/lib/password-fields";
-import { NewPasswordFields } from "./new-password-fields";
+import { NewPasswordFields } from "@/components/account/new-password-fields/new-password-fields";
 
 type PasswordResetConfirmDialogProps = {
   token: string | null;

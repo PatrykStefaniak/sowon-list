@@ -12,8 +12,11 @@ import { Input } from "@/components/common/input/input";
 import { Label } from "@/components/common/label/label";
 import { AuthRequestError, register, resendVerificationEmail } from "@/lib/auth-api";
 import { getNewPasswordError } from "@/lib/password-fields";
-import { EmailRequestReceipt, type EmailRequest } from "./email-request-receipt";
-import { NewPasswordFields } from "./new-password-fields";
+import {
+  EmailRequestReceipt,
+  type EmailRequest,
+} from "@/components/account/email-request-receipt/email-request-receipt";
+import { NewPasswordFields } from "@/components/account/new-password-fields/new-password-fields";
 
 export type RegistrationMode = "register" | "resend" | null;
 

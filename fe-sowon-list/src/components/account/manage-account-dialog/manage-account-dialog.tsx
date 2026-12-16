@@ -13,8 +13,8 @@ import { Label } from "@/components/common/label/label";
 import { Switch } from "@/components/common/switch/switch";
 import { useSessionActions } from "@/hooks/use-session";
 import { AuthRequestError, deleteAccount, logOut, type Account } from "@/lib/auth-api";
-import { AccountReauthDialog } from "./account-reauth-dialog";
-import { DeleteAccountDialog } from "./delete-account-dialog";
+import { AccountReauthDialog } from "@/components/account/account-reauth-dialog/account-reauth-dialog";
+import { DeleteAccountDialog } from "@/components/account/delete-account-dialog/delete-account-dialog";
 
 type ManageAccountDialogProps = {
   account: Account;

@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { AccountPanel } from "@/components/account/account-panel";
+import { AccountPanel } from "@/components/account/account-panel/account-panel";
 import { AppHeader } from "@/components/layout/app-header/app-header";
 import { SearchPanel } from "@/components/search/search-panel/search-panel";
 import { ResultsPanel } from "@/components/results/results-panel/results-panel";

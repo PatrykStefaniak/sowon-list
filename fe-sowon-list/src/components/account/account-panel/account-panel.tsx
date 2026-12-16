@@ -3,13 +3,16 @@ import { useRouteContext } from "@tanstack/react-router";
 import { Button } from "@/components/common/button/button";
 import { useSession } from "@/hooks/use-session";
 import type { AccountEmailLink } from "@/lib/account-email-link";
-import { GoogleSignInButton } from "./google-sign-in-button";
-import { ManageAccountDialog } from "./manage-account-dialog";
-import { PasswordResetConfirmDialog } from "./password-reset-confirm-dialog";
-import { PasswordResetRequestDialog } from "./password-reset-request-dialog";
-import { RegistrationDialog, type RegistrationMode } from "./registration-dialog";
-import { SignInForm } from "./sign-in-form";
-import { VerifyEmailDialog } from "./verify-email-dialog";
+import { GoogleSignInButton } from "@/components/account/google-sign-in-button/google-sign-in-button";
+import { ManageAccountDialog } from "@/components/account/manage-account-dialog/manage-account-dialog";
+import { PasswordResetConfirmDialog } from "@/components/account/password-reset-confirm-dialog/password-reset-confirm-dialog";
+import { PasswordResetRequestDialog } from "@/components/account/password-reset-request-dialog/password-reset-request-dialog";
+import {
+  RegistrationDialog,
+  type RegistrationMode,
+} from "@/components/account/registration-dialog/registration-dialog";
+import { SignInForm } from "@/components/account/sign-in-form/sign-in-form";
+import { VerifyEmailDialog } from "@/components/account/verify-email-dialog/verify-email-dialog";
 
 export const AccountPanel = () => {
   const { account, retry } = useSession();

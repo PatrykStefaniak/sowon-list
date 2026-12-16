@@ -10,7 +10,10 @@ import {
 import { Input } from "@/components/common/input/input";
 import { Label } from "@/components/common/label/label";
 import { AuthRequestError, requestPasswordReset } from "@/lib/auth-api";
-import { EmailRequestReceipt, type EmailRequest } from "./email-request-receipt";
+import {
+  EmailRequestReceipt,
+  type EmailRequest,
+} from "@/components/account/email-request-receipt/email-request-receipt";
 
 type PasswordResetRequestDialogProps = {
   open: boolean;

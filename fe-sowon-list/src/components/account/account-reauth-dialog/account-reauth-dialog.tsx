@@ -13,7 +13,7 @@ import { useSessionActions } from "@/hooks/use-session";
 import { AuthRequestError, signIn, type Account } from "@/lib/auth-api";
 import { rememberGoogleDeletion } from "@/lib/google-deletion-intent";
 import { PASSWORD_MAX_LENGTH } from "@/lib/password-fields";
-import { GoogleSignInButton } from "./google-sign-in-button";
+import { GoogleSignInButton } from "@/components/account/google-sign-in-button/google-sign-in-button";
 
 type AccountReauthDialogProps = {
   account: Account;
