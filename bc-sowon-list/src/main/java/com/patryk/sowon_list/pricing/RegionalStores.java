@@ -10,7 +10,8 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class RegionalStores {
-    // A supported market does not by itself enable an adapter or a database store.
+    // Pilot markets verified by SowonList, not the stores' full coverage. Expand at catalog rollout
+    // after checking search, confirmation and refresh. Each listing tracks one currency per country.
     private static final Map<String, Map<String, String>> MARKETS = Map.of(
             "steam", Map.of("PL", "PLN", "ES", "EUR", "JP", "JPY", "US", "USD"),
             "gog", Map.of("PL", "PLN", "ES", "EUR", "JP", "JPY", "US", "USD"));

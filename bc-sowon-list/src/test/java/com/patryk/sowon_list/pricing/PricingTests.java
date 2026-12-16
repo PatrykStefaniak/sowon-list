@@ -63,8 +63,8 @@ class PricingTests {
         when(steam.storeId()).thenReturn("steam");
         var stores = new RegionalStores(List.of(steam));
         var verified = Map.of("PL", "PLN", "ES", "EUR", "JP", "JPY", "US", "USD");
-        assertThat(RegionalStores.markets("steam")).isEqualTo(verified);
-        assertThat(RegionalStores.markets("gog")).isEqualTo(verified);
+        assertThat(RegionalStores.markets("steam")).containsAllEntriesOf(verified);
+        assertThat(RegionalStores.markets("gog")).containsAllEntriesOf(verified);
         assertThat(RegionalStores.markets("cheapshark:2")).isEmpty();
         assertThat(stores.adapter("steam", "PL")).contains(steam);
         assertThat(stores.adapter("steam", "ZZ")).isEmpty();

@@ -27,6 +27,20 @@ it can serve that snapshot for up to 24 hours from the last success. Without a u
 snapshot, `usOnlyStores` is empty and the database group is still returned. Database
 failures are not masked.
 
+### Steam adapter (internal only)
+
+The backend has a Steam client but does not yet expose it through catalog,
+search or wishlist endpoints. `sowon.steam.enabled=true` registers the adapter
+(default off); it does not change `searchAvailable`. No Steam account, key or
+catalog import is needed. The initial PL/PLN, ES/EUR, JP/JPY and US/USD pairs
+are SowonList's pilot markets, not a list of every country supported by Steam.
+
+`sowon.steam.batch-size` defaults to 3 app IDs per country for price refresh.
+`sowon.steam.requests-per-minute` defaults to 30 requests per backend instance
+across all Steam operations. Both must be positive. These are local settings,
+not published Steam quotas. An upstream 429 also pauses Steam requests until
+`Retry-After` expires (30 seconds if missing or invalid).
+
 ## `GET /api/deals/search`
 
 ```text
