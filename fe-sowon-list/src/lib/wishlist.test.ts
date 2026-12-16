@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { meetsTarget, parseWishlistTarget, passesFilters, wishlistRetryAt } from "../lib/wishlist";
+import { meetsTarget, parseWishlistTarget, passesFilters, wishlistRetryAt } from "./wishlist";
 
 describe("meetsTarget", () => {
   it("does not alert for an unset target, unknown price, or unavailable listing", () => {

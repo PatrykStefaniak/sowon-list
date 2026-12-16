@@ -4,7 +4,7 @@ import {
   deleteWishlistItem,
   getWishlistItems,
   updateWishlistTarget,
-} from "@/lib/wishlist-api";
+} from "./wishlist-api";
 
 const itemsPath = "/api/wishlist/items";
 const listingPath = `${itemsPath}?storeId=cheapshark%3A2&productId=id%2B%2F%25%3D%3F%26&region=US`;

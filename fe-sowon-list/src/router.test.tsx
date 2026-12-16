@@ -2,7 +2,7 @@ import { rootRouteId } from "@tanstack/react-router";
 import { describe, expect, it } from "vitest";
 
 import { searchUiSlice } from "@/stores/search-ui-slice";
-import { getRouter } from "@/router";
+import { getRouter } from "./router";
 
 describe("App routing", () => {
   it("matches a page for / instead of falling back to not found", () => {
