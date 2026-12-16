@@ -41,6 +41,25 @@ across all Steam operations. Both must be positive. These are local settings,
 not published Steam quotas. An upstream 429 also pauses Steam requests until
 `Retry-After` expires (30 seconds if missing or invalid).
 
+### GOG adapter (internal only)
+
+`sowon.gog.enabled=true` registers the GOG client independently of Steam
+(default off). It does not enable public search or wishlist writes yet.
+No key, login or catalog import is needed. The same four pilot markets apply.
+Search uses the GOG catalog; confirmation retrieves product metadata and a
+country price by product ID. Refresh uses one price request per product and
+country, without reloading metadata. Only the configured currency is accepted;
+a missing quote is neither a zero price nor a reason to use another currency.
+
+`sowon.gog.requests-per-minute` is a positive per-instance budget (default 30)
+shared by the catalog and product hosts. Both honor the same GOG 429 cooldown,
+independent of Steam. This is a local budget, not a published quota.
+
+The regular Maven tests use mock storefronts. To check the live Polish offer
+for Cyberpunk 2077, run `.\mvnw.cmd test "-Dtest=GogLiveIT"` from the backend
+module. This makes four anonymous requests and compares the catalog, confirmed
+and refreshed amounts without hardcoding a price. It does not save a listing.
+
 ## `GET /api/deals/search`
 
 ```text

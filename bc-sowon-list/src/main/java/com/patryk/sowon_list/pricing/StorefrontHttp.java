@@ -12,6 +12,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.Optional;
 
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.http.HttpHeaders;
@@ -53,6 +54,11 @@ public final class StorefrontHttp {
     }
 
     public JsonNode get(URI uri) {
+        return find(uri).orElseThrow(StorefrontHttp::badResponse);
+    }
+
+    /** For individual product lookups only: distinguish HTTP 404 from an upstream failure. */
+    public Optional<JsonNode> find(URI uri) {
         reserveRequest();
         try {
             JsonNode body = client.get().uri(uri).retrieve()
@@ -62,8 +68,11 @@ public final class StorefrontHttp {
             if (body == null || body.isNull()) {
                 throw badResponse();
             }
-            return body;
+            return Optional.of(body);
         } catch (RestClientResponseException failure) {
+            if (failure.getStatusCode().value() == 404) {
+                return Optional.empty();
+            }
             if (failure.getStatusCode().value() == 429) {
                 HttpHeaders headers = failure.getResponseHeaders();
                 throw cooldown(headers == null ? null : headers.getFirst(HttpHeaders.RETRY_AFTER), failure);
