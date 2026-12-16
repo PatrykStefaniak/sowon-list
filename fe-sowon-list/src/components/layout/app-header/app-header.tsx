@@ -1,4 +1,6 @@
 import { Terminal } from "lucide-react";
+import "./app-header.scss";
+
 export const AppHeader = () => (
   <header className="sowon__header">
     <div className="sowon__brand">

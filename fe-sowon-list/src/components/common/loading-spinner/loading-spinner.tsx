@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import "./loading-spinner.scss";
 
 type LoadingSpinnerProps = {
   startText?: string;

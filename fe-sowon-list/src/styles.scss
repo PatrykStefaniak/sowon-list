@@ -1,6 +1,5 @@
 @use "./styles/theme";
 @use "./features/wishlist/wishlist-page";
-@use "./components/layout/layout";
 @use "./components/search/search";
 @use "./components/results/results";
 @use "./components/wishlist/wishlist";
@@ -105,14 +104,4 @@ body {
   .blink {
     animation: none;
   }
-}
-
-.loading-spinner-container {
-  display: flex;
-  gap: 7px;
-}
-
-.loading-spinner-anim {
-  background-color: #3cf959;
-  animation: blink 1s steps(1) infinite;
 }
