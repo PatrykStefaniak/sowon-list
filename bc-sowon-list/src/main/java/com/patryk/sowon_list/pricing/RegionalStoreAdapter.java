@@ -1,0 +1,27 @@
+package com.patryk.sowon_list.pricing;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+public interface RegionalStoreAdapter {
+    String storeId();
+
+    List<SearchPreview> search(String title, String region);
+
+    Optional<ConfirmedOffer> confirm(String productId, String region);
+
+    /** One country per request. Omitted IDs have no confirmed price, not a zero price. */
+    List<PriceObservation> refresh(Set<String> productIds, String region);
+
+    record SearchPreview(ListingKey key, String title, String url, String coverUrl, String currency,
+            BigDecimal currentPrice, BigDecimal regularPrice, BigDecimal discountPercent) {
+        public SearchPreview {
+            RegionalStores.validateCurrency(key, currency);
+            if (!PriceObservation.isValidPrice(currentPrice) || !PriceObservation.isValidPrice(regularPrice)) {
+                throw new IllegalArgumentException("Invalid preview prices.");
+            }
+        }
+    }
+}

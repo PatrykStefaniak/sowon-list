@@ -7,6 +7,9 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
@@ -29,6 +32,9 @@ import org.springframework.web.util.UriBuilder;
 import org.springframework.web.util.UriUtils;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.patryk.sowon_list.pricing.ConfirmedOffer;
+import com.patryk.sowon_list.pricing.ListingKey;
+import com.patryk.sowon_list.pricing.PriceObservation;
 
 @Component
 public class CheapSharkClient {
@@ -39,7 +45,7 @@ public class CheapSharkClient {
     private static final ParameterizedTypeReference<List<Shop>> SHOPS = new ParameterizedTypeReference<>() {};
     private static final ParameterizedTypeReference<List<Deal>> DEALS = new ParameterizedTypeReference<>() {};
     private static final ParameterizedTypeReference<DealDetails> DEAL_DETAILS = new ParameterizedTypeReference<>() {};
-    private static final BigDecimal MAX_LISTING_PRICE = new BigDecimal("99999999.99");
+    private static final long LAST_SUPPORTED_RELEASE_SECOND = Instant.parse("9999-12-31T23:59:59Z").getEpochSecond();
     private static final Duration DEFAULT_BACKOFF = Duration.ofSeconds(30);
     // CheapShark treats upperPrice=50 as no limit. Apply the exact cap locally too.
     private static final BigDecimal UNLIMITED_PRICE = BigDecimal.valueOf(50);
@@ -167,8 +173,16 @@ public class CheapSharkClient {
             Long releaseDate) {
         boolean isValid() {
             return isProviderId(storeID) && isProviderId(gameID) && name != null && !name.isBlank()
-                    && salePrice != null && salePrice.signum() >= 0 && salePrice.compareTo(MAX_LISTING_PRICE) <= 0
-                    && salePrice.stripTrailingZeros().scale() <= 2;
+                    && PriceObservation.isValidPrice(salePrice);
+        }
+
+        public ConfirmedOffer confirmed(String decodedDealId, OffsetDateTime checkedAt) {
+            var key = new ListingKey(STORE_ID_PREFIX + storeID, gameID, REGION);
+            var observation = new PriceObservation(key, CURRENCY, salePrice, checkedAt);
+            LocalDate released = releaseDate != null && releaseDate > 0 && releaseDate <= LAST_SUPPORTED_RELEASE_SECOND
+                    ? Instant.ofEpochSecond(releaseDate).atOffset(ZoneOffset.UTC).toLocalDate()
+                    : null;
+            return new ConfirmedOffer(observation, redirectUrl(decodedDealId), name, thumb, released);
         }
     }
 

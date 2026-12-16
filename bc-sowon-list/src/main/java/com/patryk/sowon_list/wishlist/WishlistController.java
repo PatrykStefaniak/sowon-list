@@ -31,8 +31,8 @@ import org.springframework.web.server.ResponseStatusException;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.patryk.sowon_list.auth.PasswordAccounts.AccountPrincipal;
 import com.patryk.sowon_list.cheapshark.CheapSharkClient;
+import com.patryk.sowon_list.pricing.ListingKey;
 import com.patryk.sowon_list.wishlist.WishlistRepository.WishlistItem;
-import com.patryk.sowon_list.wishlist.WishlistService.ListingKey;
 import com.patryk.sowon_list.wishlist.WishlistService.SavedItem;
 
 import tools.jackson.core.JsonParser;

@@ -13,9 +13,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import com.patryk.sowon_list.auth.PasswordAccounts.AccountPrincipal;
-import com.patryk.sowon_list.cheapshark.CheapSharkClient;
-import com.patryk.sowon_list.wishlist.WishlistService.ListingKey;
-import com.patryk.sowon_list.wishlist.WishlistService.ResolvedItem;
+import com.patryk.sowon_list.pricing.ConfirmedOffer;
+import com.patryk.sowon_list.pricing.ListingKey;
+import com.patryk.sowon_list.pricing.PriceObservation;
 
 @Repository
 class WishlistRepository {
@@ -84,13 +84,13 @@ class WishlistRepository {
                 .params(account.id(), account.credentialVersion()).query(Long.class).optional().isPresent();
     }
 
-    Optional<Long> lockStore(String slug) {
-        return jdbc.sql("SELECT id FROM stores WHERE slug = ? AND source = 'cheapshark' AND enabled FOR SHARE")
-                .param(slug).query(Long.class).optional();
+    Optional<Long> lockStore(String slug, String source) {
+        return jdbc.sql("SELECT id FROM stores WHERE slug = ? AND source = ? AND enabled FOR SHARE")
+                .params(slug, source).query(Long.class).optional();
     }
 
-    long saveGame(long storeId, ResolvedItem item) {
-        String thumb = item.offer().thumb();
+    long saveGame(long storeId, ConfirmedOffer offer) {
+        String thumb = offer.coverUrl();
         return jdbc.sql("""
                 INSERT INTO games (store_id, store_product_id, title, cover_url, release_date)
                 VALUES (:store, :product, :title, :cover, :release)
@@ -100,23 +100,23 @@ class WishlistRepository {
                     release_date = COALESCE(EXCLUDED.release_date, games.release_date),
                     updated_at = now()
                 RETURNING id
-                """).param("store", storeId).param("product", item.key().productId())
-                .param("title", item.offer().name()).param("cover", thumb == null || thumb.isBlank() ? null : thumb)
-                .param("release", item.releaseDate(), Types.DATE).query(Long.class).single();
+                """).param("store", storeId).param("product", offer.observation().key().productId())
+                .param("title", offer.title()).param("cover", thumb == null || thumb.isBlank() ? null : thumb)
+                .param("release", offer.releaseDate(), Types.DATE).query(Long.class).single();
     }
 
-    SavedListing saveListing(long gameId, ResolvedItem item) {
-        BigDecimal price = item.offer().salePrice().setScale(2);
-        String currency = CheapSharkClient.CURRENCY;
+    SavedListing saveListing(long gameId, PriceObservation item, String url) {
+        BigDecimal price = item.currentPrice();
+        String currency = item.currency();
         Optional<Long> inserted = jdbc.sql("""
                 INSERT INTO listings (game_id, region_code, url, currency, current_price, last_checked_at)
                 VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT (game_id, region_code) DO NOTHING
                 RETURNING id
-                """).params(gameId, item.key().region(), item.url(), currency, price, item.checkedAt())
+                """).params(gameId, item.key().region(), url, currency, price, item.checkedAt())
                 .query(Long.class).optional();
         if (inserted.isPresent()) {
-            var listing = new SavedListing(inserted.get(), item.url(), currency, price, item.checkedAt());
+            var listing = new SavedListing(inserted.get(), url, currency, price, item.checkedAt());
             recordPrice(listing);
             return listing;
         }
@@ -131,7 +131,7 @@ class WishlistRepository {
         if (previous.checkedAt() != null && item.checkedAt().isBefore(previous.checkedAt())) {
             return previous;
         }
-        var current = new SavedListing(previous.id(), item.url(), currency, price, item.checkedAt());
+        var current = new SavedListing(previous.id(), url, currency, price, item.checkedAt());
         jdbc.sql("""
                 UPDATE listings SET url = ?, currency = ?, current_price = ?, last_checked_at = ?, is_available = true
                 WHERE id = ?
