@@ -1,14 +1,14 @@
 import { useState, type SubmitEvent } from "react";
-import { Button } from "@/components/common/button";
+import { Button } from "@/components/common/button/button";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from "@/components/common/dialog";
-import { Input } from "@/components/common/input";
-import { Label } from "@/components/common/label";
+} from "@/components/common/dialog/dialog";
+import { Input } from "@/components/common/input/input";
+import { Label } from "@/components/common/label/label";
 import { useSessionActions } from "@/hooks/use-session";
 import { AuthRequestError, signIn, type Account } from "@/lib/auth-api";
 import { rememberGoogleDeletion } from "@/lib/google-deletion-intent";

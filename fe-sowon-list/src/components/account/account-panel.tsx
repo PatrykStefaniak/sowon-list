@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useRouteContext } from "@tanstack/react-router";
-import { Button } from "@/components/common/button";
+import { Button } from "@/components/common/button/button";
 import { useSession } from "@/hooks/use-session";
 import type { AccountEmailLink } from "@/lib/account-email-link";
 import { GoogleSignInButton } from "./google-sign-in-button";

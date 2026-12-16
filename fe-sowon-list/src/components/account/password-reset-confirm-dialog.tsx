@@ -1,12 +1,12 @@
 import { useState, type SubmitEvent } from "react";
-import { Button } from "@/components/common/button";
+import { Button } from "@/components/common/button/button";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from "@/components/common/dialog";
+} from "@/components/common/dialog/dialog";
 import { useSessionActions } from "@/hooks/use-session";
 import { AuthRequestError, confirmPasswordReset } from "@/lib/auth-api";
 import { getNewPasswordError } from "@/lib/password-fields";

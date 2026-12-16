@@ -1,4 +1,4 @@
-import { Button } from "@/components/common/button";
+import { Button } from "@/components/common/button/button";
 import type { WishlistState } from "@/features/wishlist/use-wishlist";
 import { wishlistListingId } from "@/lib/wishlist";
 import { WishlistItem } from "./wishlist-item";

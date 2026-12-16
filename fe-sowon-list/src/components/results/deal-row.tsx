@@ -1,4 +1,4 @@
-import { Checkbox } from "@/components/common/checkbox";
+import { Checkbox } from "@/components/common/checkbox/checkbox";
 import type { Deal } from "@/lib/deals-api";
 type DealRowProps = {
   deal: Deal;

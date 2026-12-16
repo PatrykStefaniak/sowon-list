@@ -1,7 +1,7 @@
 import { useState, type SubmitEvent } from "react";
 import { Search } from "lucide-react";
-import { Button } from "@/components/common/button";
-import { Input } from "@/components/common/input";
+import { Button } from "@/components/common/button/button";
+import { Input } from "@/components/common/input/input";
 import {
   getSearchIdentity,
   homeRoute,

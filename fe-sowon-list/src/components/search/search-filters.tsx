@@ -1,5 +1,5 @@
-import { Input } from "@/components/common/input";
-import { Slider } from "@/components/common/slider";
+import { Input } from "@/components/common/input/input";
+import { Slider } from "@/components/common/slider/slider";
 import { homeRoute } from "@/features/wishlist/home-search";
 
 export const SearchFilters = () => {

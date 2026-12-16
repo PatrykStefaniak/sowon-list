@@ -1,8 +1,8 @@
 import { useRef, useState, type SubmitEvent } from "react";
-import { Button } from "@/components/common/button";
-import { DialogTrigger } from "@/components/common/dialog";
-import { Input } from "@/components/common/input";
-import { Label } from "@/components/common/label";
+import { Button } from "@/components/common/button/button";
+import { DialogTrigger } from "@/components/common/dialog/dialog";
+import { Input } from "@/components/common/input/input";
+import { Label } from "@/components/common/label/label";
 import { useSessionActions } from "@/hooks/use-session";
 import { signIn, AuthRequestError } from "@/lib/auth-api";
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/lib/password-fields";

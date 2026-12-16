@@ -1,4 +1,4 @@
-import { Button } from "@/components/common/button";
+import { Button } from "@/components/common/button/button";
 import { useStoreDraft } from "@/hooks/use-store-draft";
 
 type StoreCatalogRendererProps = {

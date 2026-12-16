@@ -1,14 +1,14 @@
 import { useState, type ReactNode, type SubmitEvent } from "react";
-import { Button } from "@/components/common/button";
+import { Button } from "@/components/common/button/button";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from "@/components/common/dialog";
-import { Input } from "@/components/common/input";
-import { Label } from "@/components/common/label";
+} from "@/components/common/dialog/dialog";
+import { Input } from "@/components/common/input/input";
+import { Label } from "@/components/common/label/label";
 import { AuthRequestError, requestPasswordReset } from "@/lib/auth-api";
 import { EmailRequestReceipt, type EmailRequest } from "./email-request-receipt";
 

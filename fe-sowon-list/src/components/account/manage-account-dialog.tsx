@@ -1,6 +1,6 @@
 import { Settings } from "lucide-react";
 import { useState } from "react";
-import { Button } from "@/components/common/button";
+import { Button } from "@/components/common/button/button";
 import {
   Dialog,
   DialogContent,
@@ -8,9 +8,9 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-} from "@/components/common/dialog";
-import { Label } from "@/components/common/label";
-import { Switch } from "@/components/common/switch";
+} from "@/components/common/dialog/dialog";
+import { Label } from "@/components/common/label/label";
+import { Switch } from "@/components/common/switch/switch";
 import { useSessionActions } from "@/hooks/use-session";
 import { AuthRequestError, deleteAccount, logOut, type Account } from "@/lib/auth-api";
 import { AccountReauthDialog } from "./account-reauth-dialog";

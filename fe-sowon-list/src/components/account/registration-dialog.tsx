@@ -1,5 +1,5 @@
 import { useState, type SubmitEvent } from "react";
-import { Button } from "@/components/common/button";
+import { Button } from "@/components/common/button/button";
 import {
   Dialog,
   DialogContent,
@@ -7,9 +7,9 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-} from "@/components/common/dialog";
-import { Input } from "@/components/common/input";
-import { Label } from "@/components/common/label";
+} from "@/components/common/dialog/dialog";
+import { Input } from "@/components/common/input/input";
+import { Label } from "@/components/common/label/label";
 import { AuthRequestError, register, resendVerificationEmail } from "@/lib/auth-api";
 import { getNewPasswordError } from "@/lib/password-fields";
 import { EmailRequestReceipt, type EmailRequest } from "./email-request-receipt";

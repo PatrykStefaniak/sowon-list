@@ -6,8 +6,8 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "@/components/common/alert-dialog";
-import { Button } from "@/components/common/button";
+} from "@/components/common/alert-dialog/alert-dialog";
+import { Button } from "@/components/common/button/button";
 
 type DeleteAccountDialogProps = {
   email: string;

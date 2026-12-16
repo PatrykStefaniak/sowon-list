@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
-import { Button } from "@/components/common/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/common/tooltip";
+import { Button } from "@/components/common/button/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/common/tooltip/tooltip";
 import { getSearchIdentity, homeRoute } from "@/features/wishlist/home-search";
 import type { WishlistState } from "@/features/wishlist/use-wishlist";
 import { searchUiSlice } from "@/stores/search-ui-slice";

@@ -1,10 +1,10 @@
-import { Button } from "@/components/common/button";
+import { Button } from "@/components/common/button/button";
 import { useStoreDraft } from "@/hooks/use-store-draft";
 import { useStores } from "@/hooks/use-stores";
 import { useAppSelector } from "@/stores/use-app-store";
 import { StoreCatalogRegional } from "./store-catalog-regional";
 import { StoreCatalogUs } from "./store-catalog-us";
-import { LoadingSpinner } from "../common/loading-spinner";
+import { LoadingSpinner } from "@/components/common/loading-spinner/loading-spinner";
 
 export const StoreCatalog = () => {
   const retryStores = useStores();

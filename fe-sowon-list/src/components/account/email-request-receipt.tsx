@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Button } from "@/components/common/button";
+import { Button } from "@/components/common/button/button";
 
 export type EmailRequest = { email: string; availableAt: number };
 

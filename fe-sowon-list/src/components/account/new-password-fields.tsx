@@ -1,5 +1,5 @@
-import { Input } from "@/components/common/input";
-import { Label } from "@/components/common/label";
+import { Input } from "@/components/common/input/input";
+import { Label } from "@/components/common/label/label";
 import {
   PASSWORD_LENGTH_HINT,
   PASSWORD_MAX_LENGTH,

@@ -1,4 +1,4 @@
-import { Button } from "@/components/common/button";
+import { Button } from "@/components/common/button/button";
 
 export const GoogleSignInButton = ({ onStart }: { onStart?: () => void }) => (
   <Button asChild variant="outline" className="justify-self-start">

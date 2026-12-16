@@ -4,7 +4,7 @@ import { Provider } from "react-redux";
 import type { AccountEmailLink } from "@/lib/account-email-link";
 import type { AppStore } from "@/stores/store";
 
-import { TooltipProvider } from "@/components/common/tooltip";
+import { TooltipProvider } from "@/components/common/tooltip/tooltip";
 import { ErrorPage } from "@/components/layout/error-page";
 import { NotFoundPage } from "@/components/layout/not-found-page";
 
