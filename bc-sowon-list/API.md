@@ -7,7 +7,7 @@ Returns an object with two arrays, both sorted by name:
 ```json
 {
   "regionalStores": [
-    {"id": "steam", "name": "Steam", "baseUrl": "https://store.steampowered.com", "searchAvailable": false}
+    {"id": "steam", "name": "Steam", "baseUrl": "https://store.steampowered.com", "searchAvailable": false, "markets": {}}
   ],
   "usOnlyStores": [
     {"id": "cheapshark:2", "name": "GamersGate", "region": "US"}
@@ -15,8 +15,12 @@ Returns an object with two arrays, both sorted by name:
 }
 ```
 
-Enabled regional stores are not yet searchable and do not imply coverage for every
-country. Their `baseUrl` may be null. The US-only group contains only active CheapShark
+Only enabled database rows are returned. Regional stores expose `markets` as a
+country → tracking currency object, for example `{"GB":"GBP","JP":"JPY"}`.
+`searchAvailable` is true when an adapter is active with configured markets.
+Use the selected country's key to check eligibility; a store need not sell every
+game there. Disabled adapters and Epic have empty markets and remain unsearchable.
+`baseUrl` may be null. The US-only group contains only active CheapShark
 sellers with an enabled `source = 'cheapshark'` store row. Regional Steam, GOG, and
 Epic are not included in the CheapShark allowlist. An allowed seller's deal can still
 redeem on Steam: eligibility depends on the seller, not the redemption platform.
@@ -27,13 +31,19 @@ it can serve that snapshot for up to 24 hours from the last success. Without a u
 snapshot, `usOnlyStores` is empty and the database group is still returned. Database
 failures are not masked.
 
-### Steam adapter (internal only)
+### Regional search configuration
 
-The backend has a Steam client but does not yet expose it through catalog,
-search or wishlist endpoints. `sowon.steam.enabled=true` registers the adapter
-(default off); it does not change `searchAvailable`. No Steam account, key or
-catalog import is needed. The initial PL/PLN, ES/EUR, JP/JPY and US/USD pairs
-are SowonList's pilot markets, not a list of every country supported by Steam.
+Enable `sowon.steam.enabled=true` or `sowon.gog.enabled=true` independently
+(defaults off). These switches expose search, **not** regional wishlist writes.
+Leave them off for clients that only understand CheapShark results. Neither
+store requires a login, key or catalog import for these requests.
+
+Both adapters currently support AU/AUD, BR/BRL, CA/CAD, CH/CHF, GB/GBP, JP/JPY,
+MX/MXN, NZ/NZD, PL/PLN, US/USD and EUR for DE, ES, FR, IT, NL and PT. Each
+country has its own listing even when currencies match. These are tested
+SowonList markets, not exhaustive provider coverage.
+
+### Steam adapter
 
 `sowon.steam.batch-size` defaults to 3 app IDs per country for price refresh.
 `sowon.steam.requests-per-minute` defaults to 30 requests per backend instance
@@ -41,11 +51,8 @@ across all Steam operations. Both must be positive. These are local settings,
 not published Steam quotas. An upstream 429 also pauses Steam requests until
 `Retry-After` expires (30 seconds if missing or invalid).
 
-### GOG adapter (internal only)
+### GOG adapter
 
-`sowon.gog.enabled=true` registers the GOG client independently of Steam
-(default off). It does not enable public search or wishlist writes yet.
-No key, login or catalog import is needed. The same four pilot markets apply.
 Search uses the GOG catalog; confirmation retrieves product metadata and a
 country price by product ID. Refresh uses one price request per product and
 country, without reloading metadata. Only the configured currency is accepted;
@@ -59,6 +66,9 @@ The regular Maven tests use mock storefronts. To check the live Polish offer
 for Cyberpunk 2077, run `.\mvnw.cmd test "-Dtest=GogLiveIT"` from the backend
 module. This makes four anonymous requests and compares the catalog, confirmed
 and refreshed amounts without hardcoding a price. It does not save a listing.
+For both stores, run `.\mvnw.cmd test "-Dtest=RegionalMarketsLiveIT" "-Dmarkets=GB,CA"`
+with a short comma-separated list. This makes three Steam and four GOG requests
+per market. Stay within the configured per-minute budgets across runs.
 
 ## `GET /api/deals/search`
 
@@ -71,27 +81,58 @@ and refreshed amounts without hardcoding a price. It does not save a listing.
 - `storeIds`: optional repeated parameter (one catalog ID per value; up to 50). Omit
   it for unfiltered search. Explicitly empty, unknown, inactive, or region-incompatible
   selections return HTTP 400 when they can be validated.
-- `maxPrice`: optional inclusive price cap, from 0 to 1000. CheapShark deals are USD.
+- `maxPrice`: optional inclusive cap in the selected market's currency. Range
+  0–1000 for US (unchanged), 0–99999999.99 elsewhere, including JPY. No conversion.
 
-The response contains `deals` and `unsearchedStores` arrays. An unfiltered US search
-searches only the active, enabled CheapShark sellers. No eligible seller means no
-deal request to CheapShark. If CheapShark IDs are selected, the backend searches only
-those IDs after checking eligibility. Any selected regional stores are reported as
-`{"storeId":"gog","reason":"search_not_implemented"}`. An unfiltered non-US request
-reports all regional stores as unsearched. A request that targets only regional stores
-does not call CheapShark.
+Unfiltered searches query supported regional adapters and, only in US, eligible
+CheapShark sellers. Explicit selections are deduplicated and never broadened.
+Direct-only searches do not consult CheapShark, even in US. Selecting a disabled
+database row or an active adapter in an unsupported country returns 400.
+This endpoint does not save products, listings, history or wishlist entries.
 
-CheapShark results preserve the first page (up to 60), sorted by price. Each deal has
-`dealID`, `gameID`, `title`, `storeID` (the raw provider ID), `storeId` (the catalog
-ID), `salePrice`, `normalPrice`, rounded `savings`, `thumb`, nullable `rating`, `region`,
-and `currency`. Keep the original `dealID` for CheapShark's redirect URL. The
-backend enforces the exact price cap on returned deals even when CheapShark's
-integer price filter cannot represent it.
+Example direct result (illustrative, not a live quote):
 
-An upstream search error, or one that prevents validating a selected US store,
-returns an error instead of an empty successful result: HTTP 502 for upstream
-failure or bad data, 504 for timeouts, or 503 with `Retry-After` during an upstream
-rate-limit cooldown.
+```json
+{
+  "deals": [{
+    "storeId": "steam", "productId": "620", "title": "Portal 2",
+    "url": "https://store.steampowered.com/app/620/",
+    "salePrice": 40.49, "normalPrice": 40.49, "savings": 0,
+    "thumb": null, "rating": null, "region": "PL", "currency": "PLN"
+  }],
+  "unsearchedStores": [{"storeId":"epic-games","reason":"search_not_implemented"}]
+}
+```
+
+All results include the fields above. `thumb` and `rating` can be null.
+`savings` is a rounded percentage. Use `(storeId, productId, region)` for the
+listing and `url` for its link. Only CheapShark results additionally include
+`dealID`, `gameID` (same as `productId`) and raw seller `storeID`. Preserve
+`dealID` unchanged for wishlist adds. Their `url` is a CheapShark redirect.
+Direct results have no provider IDs; do not send them to the CheapShark add flow.
+
+CheapShark contributes up to 60 results from its first page. The backend filters
+all prices exactly, groups by currency and sorts within each currency by sale
+price, store ID, product ID and URL. Separate sellers and editions stay separate.
+
+`unsearchedStores` reports skipped or failed stores, ordered by catalog ID:
+
+| Reason | Meaning |
+| --- | --- |
+| `search_not_implemented` | No integration (e.g. Epic). |
+| `search_disabled` | Adapter switched off. |
+| `unsupported_region` | An unfiltered search skipped an unsupported market. |
+| `upstream_error` | Provider or response failure. |
+| `timeout` | Provider timed out. |
+| `temporarily_unavailable` | Cooldown or local search capacity reached. |
+
+Unfiltered US searches omit inactive adapters as before. If the US catalog is
+unavailable, affected sellers are the selected or locally enabled CheapShark IDs.
+A successful provider with no matches counts as a success. If at least one
+provider succeeds, return 200 even if others fail. If all attempted providers
+fail, return 503 with the longest applicable `Retry-After` in seconds, otherwise
+504 for a timeout or 502 for other failures. Skipped stores alone do not count
+as attempted providers. Database errors are never hidden as partial success.
 
 ## `GET /api/wishlist/items`
 

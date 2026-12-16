@@ -2,6 +2,7 @@ package com.patryk.sowon_list.store;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -14,20 +15,27 @@ import com.patryk.sowon_list.cheapshark.CheapSharkCatalog.Snapshot;
 import com.patryk.sowon_list.cheapshark.CheapSharkCatalog.Status;
 import com.patryk.sowon_list.cheapshark.CheapSharkCatalog.StoreEntry;
 import com.patryk.sowon_list.cheapshark.CheapSharkClient;
+import com.patryk.sowon_list.pricing.RegionalStores;
 
 @Service
 public class StoreCatalogService {
     private final StoreRepository stores;
     private final CheapSharkCatalog cheapShark;
+    private final RegionalStores regional;
 
-    StoreCatalogService(StoreRepository stores, CheapSharkCatalog cheapShark) {
+    StoreCatalogService(StoreRepository stores, CheapSharkCatalog cheapShark, RegionalStores regional) {
         this.stores = stores;
         this.cheapShark = cheapShark;
+        this.regional = regional;
     }
 
     public List<RegionalStore> regionalStores() {
         return stores.findAllBySourceAndEnabledTrueOrderByNameAscSlugAsc("regional").stream()
-                .map(store -> new RegionalStore(store.getSlug(), store.getName(), store.getBaseUrl(), false))
+                .map(store -> {
+                    var markets = regional.activeMarkets(store.getSlug());
+                    return new RegionalStore(store.getSlug(), store.getName(), store.getBaseUrl(),
+                            !markets.isEmpty(), markets);
+                })
                 .toList();
     }
 
@@ -65,7 +73,7 @@ public class StoreCatalogService {
         return providerIds;
     }
 
-    private Set<String> enabledCheapSharkSlugs() {
+    public Set<String> enabledCheapSharkSlugs() {
         return stores.findAllBySourceAndEnabledTrueOrderByNameAscSlugAsc("cheapshark").stream()
                 .map(Store::getSlug).collect(Collectors.toSet());
     }
@@ -82,6 +90,7 @@ public class StoreCatalogService {
         return new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown or inactive CheapShark store: " + slug);
     }
 
-    public record RegionalStore(String id, String name, String baseUrl, boolean searchAvailable) {
+    public record RegionalStore(String id, String name, String baseUrl, boolean searchAvailable,
+            Map<String, String> markets) {
     }
 }

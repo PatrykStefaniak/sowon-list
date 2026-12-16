@@ -133,12 +133,20 @@ public final class StorefrontHttp {
         return new Unavailable(HttpStatus.BAD_GATEWAY, null, null);
     }
 
-    public static final class Unavailable extends RuntimeException {
+    public static Unavailable busy() {
+        return new Unavailable(HttpStatus.SERVICE_UNAVAILABLE, Instant.now().plusSeconds(1), null);
+    }
+
+    public static class Unavailable extends RuntimeException {
         private final HttpStatus status;
         private final Instant retryAt;
 
-        private Unavailable(HttpStatus status, Instant retryAt, Throwable cause) {
-            super("Storefront request failed.", cause);
+        Unavailable(HttpStatus status, Instant retryAt, Throwable cause) {
+            this("Storefront request failed.", status, retryAt, cause);
+        }
+
+        protected Unavailable(String message, HttpStatus status, Instant retryAt, Throwable cause) {
+            super(message, cause);
             this.status = status;
             this.retryAt = retryAt;
         }
@@ -149,6 +157,14 @@ public final class StorefrontHttp {
 
         public Instant retryAt() {
             return retryAt;
+        }
+
+        public Long retryAfterSeconds(Instant now) {
+            if (retryAt == null) {
+                return null;
+            }
+            Duration remaining = Duration.between(now, retryAt);
+            return remaining.isNegative() ? 0L : remaining.toSeconds() + (remaining.getNano() == 0 ? 0 : 1);
         }
     }
 }

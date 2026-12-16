@@ -36,7 +36,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
-@SpringBootTest
+@SpringBootTest(properties = {"sowon.steam.enabled=false", "sowon.gog.enabled=false"})
 @AutoConfigureMockMvc
 class SowonListApplicationTests {
     private static final String SHOPS = """
@@ -93,9 +93,9 @@ class SowonListApplicationTests {
                 .andExpect(content().json("""
                         {
                           "regionalStores": [
-                            {"id":"epic-games","name":"Epic Games Store","baseUrl":"https://store.epicgames.com","searchAvailable":false},
-                            {"id":"gog","name":"GOG","baseUrl":"https://www.gog.com","searchAvailable":false},
-                            {"id":"steam","name":"Steam","baseUrl":"https://store.steampowered.com","searchAvailable":false}
+                            {"id":"epic-games","name":"Epic Games Store","baseUrl":"https://store.epicgames.com","searchAvailable":false,"markets":{}},
+                            {"id":"gog","name":"GOG","baseUrl":"https://www.gog.com","searchAvailable":false,"markets":{}},
+                            {"id":"steam","name":"Steam","baseUrl":"https://store.steampowered.com","searchAvailable":false,"markets":{}}
                           ],
                           "usOnlyStores": [
                             {"id":"cheapshark:2","name":"GamersGate","region":"US"},
@@ -133,10 +133,11 @@ class SowonListApplicationTests {
                         {
                           "deals": [{
                             "dealID":"abc%3D","gameID":"42","title":"A+B & C","storeID":"2",
+                            "productId":"42","url":"https://www.cheapshark.com/redirect?dealID=abc%3D",
                             "storeId":"cheapshark:2","salePrice":9.99,"normalPrice":20.00,"savings":50,
                             "thumb":"cover.png","rating":null,"region":"US","currency":"USD"
                           }],
-                          "unsearchedStores": [{"storeId":"gog","reason":"search_not_implemented"}]
+                          "unsearchedStores": [{"storeId":"gog","reason":"search_disabled"}]
                         }
                         """, JsonCompareMode.STRICT));
 

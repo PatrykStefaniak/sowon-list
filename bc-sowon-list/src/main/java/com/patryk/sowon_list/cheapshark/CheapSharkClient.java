@@ -35,6 +35,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.patryk.sowon_list.pricing.ConfirmedOffer;
 import com.patryk.sowon_list.pricing.ListingKey;
 import com.patryk.sowon_list.pricing.PriceObservation;
+import com.patryk.sowon_list.pricing.StorefrontHttp;
 
 @Component
 public class CheapSharkClient {
@@ -224,26 +225,9 @@ public class CheapSharkClient {
         }
     }
 
-    public static final class UnavailableException extends RuntimeException {
-        private final HttpStatus status;
-        private final Instant retryAt;
-
+    public static final class UnavailableException extends StorefrontHttp.Unavailable {
         UnavailableException(HttpStatus status, Instant retryAt, Throwable cause) {
-            super("CheapShark is unavailable right now.", cause);
-            this.status = status;
-            this.retryAt = retryAt;
-        }
-
-        public HttpStatus status() {
-            return status;
-        }
-
-        public Long retryAfterSeconds(Instant now) {
-            if (retryAt == null) {
-                return null;
-            }
-            Duration remaining = Duration.between(now, retryAt);
-            return remaining.isNegative() ? 0L : remaining.toSeconds() + (remaining.getNano() == 0 ? 0 : 1);
+            super("CheapShark is unavailable right now.", status, retryAt, cause);
         }
     }
 }
