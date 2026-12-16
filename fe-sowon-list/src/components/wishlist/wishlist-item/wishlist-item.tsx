@@ -1,7 +1,12 @@
 import { useState } from "react";
 import { Trash2, ExternalLink } from "lucide-react";
 import { meetsTarget, wishlistWriteMessage } from "@/lib/wishlist";
-import { WishlistTargets, type WishlistTargetsProps } from "./wishlist-targets";
+import {
+  WishlistTargets,
+  type WishlistTargetsProps,
+} from "@/components/wishlist/wishlist-targets/wishlist-targets";
+import "./wishlist-item.scss";
+
 type WishlistItemProps = WishlistTargetsProps & {
   onRemove: () => Promise<boolean>;
 };

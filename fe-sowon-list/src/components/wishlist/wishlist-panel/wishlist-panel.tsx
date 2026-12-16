@@ -1,7 +1,8 @@
 import { Button } from "@/components/common/button/button";
 import type { WishlistState } from "@/features/wishlist/use-wishlist";
 import { wishlistListingId } from "@/lib/wishlist";
-import { WishlistItem } from "./wishlist-item";
+import { WishlistItem } from "@/components/wishlist/wishlist-item/wishlist-item";
+import "./wishlist-panel.scss";
 
 export const WishlistPanel = ({ wishlist }: { wishlist: WishlistState }) => {
   const { items, loading, error, busy, canWrite, reload, remove, update } = wishlist;

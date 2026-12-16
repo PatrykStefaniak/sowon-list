@@ -4,6 +4,7 @@ import { Button } from "@/components/common/button/button";
 import { Input } from "@/components/common/input/input";
 import { parseWishlistTarget, wishlistWriteMessage } from "@/lib/wishlist";
 import { WishlistRequestError, type WishlistItem } from "@/lib/wishlist-api";
+import "./wishlist-targets.scss";
 
 export type WishlistTargetsProps = {
   item: WishlistItem;

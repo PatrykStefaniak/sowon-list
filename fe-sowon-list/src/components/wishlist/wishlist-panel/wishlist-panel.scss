@@ -1,0 +1,9 @@
+.wishlist {
+  @media (min-width: 1024px) {
+    overflow-y: auto;
+  }
+  ul {
+    display: grid;
+    gap: 0.6rem;
+  }
+}
