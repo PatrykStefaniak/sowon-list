@@ -9,6 +9,7 @@ import { useWishlist } from "@/features/wishlist/use-wishlist";
 import { useSession } from "@/hooks/use-session";
 import { useAppStore } from "@/stores/use-app-store";
 import { searchUiSlice } from "@/stores/search-ui-slice";
+import "./wishlist-page.scss";
 
 export const WishlistPage = () => {
   const store = useAppStore();
