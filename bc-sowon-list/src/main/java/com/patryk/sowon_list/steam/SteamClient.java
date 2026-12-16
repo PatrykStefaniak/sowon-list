@@ -84,7 +84,7 @@ public final class SteamClient implements RegionalStoreAdapter {
 
     @Override
     public Optional<ConfirmedOffer> confirm(String productId, String region) {
-        requireAppId(productId);
+        requireProductId(productId);
         JsonNode result = details(productId, region, true).path(productId);
         if (!result.path("success").isBoolean()) {
             throw badResponse();
@@ -112,7 +112,7 @@ public final class SteamClient implements RegionalStoreAdapter {
     @Override
     public List<PriceObservation> refresh(Set<String> productIds, String region) {
         List<String> ids = List.copyOf(productIds);
-        ids.forEach(SteamClient::requireAppId);
+        ids.forEach(this::requireProductId);
         List<PriceObservation> observations = new ArrayList<>();
         for (int start = 0; start < ids.size(); start += batchSize) {
             List<String> batch = ids.subList(start, Math.min(start + batchSize, ids.size()));
@@ -189,7 +189,8 @@ public final class SteamClient implements RegionalStoreAdapter {
                 ? id.asString() : null;
     }
 
-    private static void requireAppId(String id) {
+    @Override
+    public void requireProductId(String id) {
         if (id == null || !id.matches("[1-9][0-9]{0,9}") || Long.parseLong(id) > 0xffffffffL) {
             throw new IllegalArgumentException("Expected a positive Steam app ID.");
         }

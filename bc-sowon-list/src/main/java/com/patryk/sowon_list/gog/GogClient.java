@@ -115,7 +115,7 @@ public final class GogClient implements RegionalStoreAdapter {
     @Override
     public List<PriceObservation> refresh(Set<String> productIds, String region) {
         String currency = currencyFor(region);
-        productIds.forEach(GogClient::requireProductId);
+        productIds.forEach(this::requireProductId);
         List<PriceObservation> results = new ArrayList<>();
         for (String id : productIds) {
             quote(id, region, currency).ifPresent(results::add);
@@ -174,7 +174,8 @@ public final class GogClient implements RegionalStoreAdapter {
         return new BigDecimal(money.substring(0, money.indexOf(' '))).movePointLeft(2);
     }
 
-    private static void requireProductId(String id) {
+    @Override
+    public void requireProductId(String id) {
         if (id == null || !PRODUCT_ID.matcher(id).matches()) {
             throw new IllegalArgumentException("Expected a positive GOG product ID.");
         }

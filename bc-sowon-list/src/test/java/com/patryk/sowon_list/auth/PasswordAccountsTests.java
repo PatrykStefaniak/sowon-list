@@ -2,7 +2,12 @@ package com.patryk.sowon_list.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.after;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doCallRealMethod;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -16,13 +21,18 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -38,6 +48,7 @@ import org.springframework.security.web.context.HttpSessionSecurityContextReposi
 import org.springframework.session.Session;
 import org.springframework.session.SessionRepository;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import com.patryk.sowon_list.cheapshark.CheapSharkCatalog;
 import com.patryk.sowon_list.cheapshark.CheapSharkCatalog.Snapshot;
@@ -45,6 +56,14 @@ import com.patryk.sowon_list.cheapshark.CheapSharkCatalog.Status;
 import com.patryk.sowon_list.cheapshark.CheapSharkCatalog.StoreEntry;
 import com.patryk.sowon_list.cheapshark.CheapSharkClient;
 import com.patryk.sowon_list.cheapshark.CheapSharkClient.DealOffer;
+import com.patryk.sowon_list.gog.GogClient;
+import com.patryk.sowon_list.pricing.ConfirmedOffer;
+import com.patryk.sowon_list.pricing.ListingKey;
+import com.patryk.sowon_list.pricing.PriceObservation;
+import com.patryk.sowon_list.pricing.RegionalStoreAdapter;
+import com.patryk.sowon_list.pricing.RegionalStores;
+import com.patryk.sowon_list.pricing.StorefrontHttp;
+import com.patryk.sowon_list.steam.SteamClient;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -71,6 +90,8 @@ class PasswordAccountsTests {
     private CheapSharkCatalog cheapSharkCatalog;
     @MockitoBean
     private CheapSharkClient cheapShark;
+    @MockitoBean
+    private RegionalStores regional;
     @Autowired
     private JdbcClient jdbc;
     @Autowired
@@ -80,8 +101,8 @@ class PasswordAccountsTests {
 
     @AfterEach
     void cleanUpFixtures() {
-        jdbc.sql("DELETE FROM spring_session WHERE principal_name IN (SELECT id::text FROM users WHERE email = ?)")
-                .param(email).update();
+        jdbc.sql("DELETE FROM spring_session WHERE principal_name IN (SELECT id::text FROM users WHERE email IN (?, ?))")
+                .params(email, otherWishlistEmail).update();
         jdbc.sql("DELETE FROM users WHERE email IN (?, ?)").params(email, otherWishlistEmail).update();
         jdbc.sql("""
                 DELETE FROM price_history p USING listings l, games g
@@ -541,6 +562,202 @@ class PasswordAccountsTests {
         assertThat(jdbc.sql("""
                 SELECT s.slug FROM games g JOIN stores s ON s.id = g.store_id WHERE g.title = ?
                 """).param(email).query(String.class).list()).containsExactly("cheapshark:3");
+    }
+
+    @Nested
+    class RegionalWishlist {
+        private final Browser browser = new Browser();
+        private final SteamClient steam = mock(SteamClient.class);
+        private final GogClient gog = mock(GogClient.class);
+        private final String product = Integer.toUnsignedString(UUID.randomUUID().hashCode() | Integer.MIN_VALUE);
+        private final String path = WISHLIST_ITEMS + "?storeId=steam&productId=" + product + "&region=PL";
+
+        @BeforeEach
+        void prepare() throws Exception {
+            signInForWishlist(browser);
+            enable(steam, "steam", "PL");
+            enable(gog, "gog", "PL");
+            enable(gog, "gog", "ES");
+        }
+
+        private void enable(RegionalStoreAdapter adapter, String slug, String region) {
+            doCallRealMethod().when(adapter).requireProductId(anyString());
+            when(regional.adapter(slug, region)).thenReturn(Optional.of(adapter));
+        }
+
+        private ConfirmedOffer offer(String slug, String id, String region) {
+            var key = new ListingKey(slug, id, region);
+            var quote = new PriceObservation(key, RegionalStores.markets(slug).get(region),
+                    new BigDecimal("19.99"), OffsetDateTime.now(ZoneOffset.UTC));
+            return new ConfirmedOffer(quote, "https://example.test/" + slug + "/" + id, email, null, null);
+        }
+
+        private String steamItem(int target) {
+            return """
+                    {"storeId":"steam","productId":"%s","region":"PL","targetPrice":%d}
+                    """.formatted(product, target);
+        }
+
+        private String batch(String... items) {
+            return "{\"items\":[" + String.join(",", items) + "]}";
+        }
+
+        private long listingId() {
+            return jdbc.sql("""
+                    SELECT l.id FROM listings l JOIN games g ON g.id = l.game_id
+                    WHERE g.title = ? AND l.region_code = 'PL'
+                    """).param(email).query(Long.class).single();
+        }
+
+        @Test
+        void verifiesDistinctOffersBeforeWritingAndPreservesInputOrder() throws Exception {
+            when(steam.confirm(product, "PL")).thenAnswer(call -> {
+                assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+                return Optional.of(offer("steam", product, "PL"));
+            });
+            when(gog.confirm(anyString(), anyString())).thenAnswer(call ->
+                    Optional.of(offer("gog", call.getArgument(0), call.getArgument(1))));
+            when(cheapShark.lookupDeal("deal=")).thenReturn(new DealOffer("2", product, email, BigDecimal.TEN, null, null));
+            String request = """
+                    {"items":[
+                      {"storeId":"steam","productId":"%1$s","region":"PL","currentPrice":0,
+                       "currency":"USD","url":"https://example.test/forged","title":"Fake"},
+                      {"storeId":"gog","productId":"%1$s","region":"ES"},
+                      {"storeId":"cheapshark:2","dealId":"deal%%3D","region":"US"},
+                      {"storeId":"gog","productId":"%1$s","region":"PL"},
+                      {"storeId":"gog","productId":"%1$s1","region":"PL"},
+                      {"storeId":"steam","productId":"%1$s","region":"PL"}
+                    ]}
+                    """.formatted(product);
+            assertThat(browser.rawPost(WISHLIST_ITEMS, request).statusCode()).isEqualTo(403);
+            var response = browser.post(WISHLIST_ITEMS, request);
+            assertThat(response.statusCode()).isEqualTo(201);
+            var rows = json.readTree(response.body()).get("items");
+            assertThat(rows.size()).isEqualTo(5);
+            assertThat(rows.get(0).get("storeId").asString()).isEqualTo("steam");
+            assertThat(rows.get(0).get("currentPrice").decimalValue()).isEqualByComparingTo("19.99");
+            assertThat(rows.get(0).get("title").asString()).isEqualTo(email);
+            assertThat(rows.get(0).get("currency").asString()).isEqualTo("PLN");
+            assertThat(rows.get(0).get("url").asString()).isEqualTo("https://example.test/steam/" + product);
+            assertThat(rows.get(1).get("currency").asString()).isEqualTo("EUR");
+            assertThat(rows.get(2).get("storeId").asString()).isEqualTo("cheapshark:2");
+            assertThat(rows.get(3).get("region").asString()).isEqualTo("PL");
+            assertThat(rows.get(4).get("productId").asString()).isEqualTo(product + "1");
+            verify(steam).confirm(product, "PL");
+            assertThat(jdbc.sql("""
+                    SELECT count(*) FROM price_history p JOIN listings l ON p.listing_id = l.id
+                    JOIN games g ON g.id = l.game_id WHERE g.title = ?
+                    """).param(email).query(Long.class).single()).isEqualTo(5);
+        }
+
+        @Test
+        void concurrentAddsShareOneListingButEachAccountControlsItsTarget() throws Exception {
+            when(steam.confirm(product, "PL")).thenAnswer(call -> Optional.of(offer("steam", product, "PL")));
+            var csrf = browser.csrf();
+            var first = browser.postAsync(WISHLIST_ITEMS, batch(steamItem(8)), csrf);
+            var second = browser.postAsync(WISHLIST_ITEMS, batch(steamItem(8)), csrf);
+            assertThat(List.of(first.get(10, TimeUnit.SECONDS).statusCode(), second.get(10, TimeUnit.SECONDS).statusCode()))
+                    .containsExactlyInAnyOrder(200, 201);
+            long listing = listingId();
+            jdbc.sql("""
+                    INSERT INTO users (email, password_hash, email_verified_at)
+                    SELECT ?, password_hash, now() FROM users WHERE email = ?
+                    """).params(otherWishlistEmail, email).update();
+            var other = new Browser();
+            assertThat(other.post("/api/auth/login", credentials(otherWishlistEmail)).statusCode()).isEqualTo(200);
+            assertThat(other.post(WISHLIST_ITEMS, batch(steamItem(11))).statusCode()).isEqualTo(201);
+            clearInvocations(steam);
+            assertThat(browser.patch(path, "{\"targetPrice\":7}", csrf).statusCode()).isEqualTo(200);
+            assertThat(jdbc.sql("SELECT target_price FROM wishlist_items WHERE listing_id = ? ORDER BY target_price")
+                    .param(listing).query(BigDecimal.class).list())
+                    .containsExactly(new BigDecimal("7.00"), new BigDecimal("11.00"));
+            assertThat(browser.delete(path, csrf).statusCode()).isEqualTo(204);
+            assertThat(json.readTree(other.get(WISHLIST_ITEMS).body()).get("items").size()).isEqualTo(1);
+            assertThat(other.delete(path, other.csrf()).statusCode()).isEqualTo(204);
+            verifyNoInteractions(steam, cheapShark, cheapSharkCatalog);
+            assertThat(listingId()).isEqualTo(listing);
+            jdbc.sql("UPDATE listings SET next_check_at = now() - INTERVAL '1 day' WHERE id = ?").param(listing).update();
+            assertThat(browser.post(WISHLIST_ITEMS, batch(steamItem(9))).statusCode()).isEqualTo(201);
+            assertThat(listingId()).isEqualTo(listing);
+            assertThat(jdbc.sql("SELECT next_check_at > last_checked_at FROM listings WHERE id = ?")
+                    .param(listing).query(Boolean.class).single()).isTrue();
+            assertThat(jdbc.sql("SELECT count(*) FROM price_history WHERE listing_id = ?")
+                    .param(listing).query(Long.class).single()).isOne();
+        }
+
+        @Test
+        void rollsBackEarlierSellersOnConflictAndNeverReinterpretsExistingTargets() throws Exception {
+            when(steam.confirm(product, "PL")).thenAnswer(call -> Optional.of(offer("steam", product, "PL")));
+            when(cheapShark.lookupDeal("deal")).thenReturn(new DealOffer("2", product, email, BigDecimal.TEN, null, null));
+            assertThat(browser.post(WISHLIST_ITEMS, batch(steamItem(10))).statusCode()).isEqualTo(201);
+            long listing = listingId();
+            var conflict = browser.post(WISHLIST_ITEMS, batch(
+                    "{\"storeId\":\"cheapshark:2\",\"dealId\":\"deal\",\"region\":\"US\"}", steamItem(8)));
+            assertThat(conflict.statusCode()).isEqualTo(409);
+            assertThat(json.readTree(conflict.body()).get("itemIndex").asInt()).isEqualTo(1);
+            assertThat(jdbc.sql("SELECT count(*) FROM games WHERE title = ?").param(email).query(Long.class).single())
+                    .isOne();
+            jdbc.sql("UPDATE listings SET currency = 'EUR' WHERE id = ?").param(listing).update();
+            assertThat(browser.post(WISHLIST_ITEMS, batch(steamItem(10))).statusCode()).isEqualTo(409);
+            assertThat(jdbc.sql("SELECT currency FROM listings WHERE id = ?").param(listing).query(String.class).single())
+                    .isEqualTo("EUR");
+        }
+
+        @Test
+        void rechecksTheAccountAfterConfirmationBeforeSaving() throws Exception {
+            when(steam.confirm(product, "PL")).thenAnswer(call -> {
+                jdbc.sql("UPDATE users SET credential_version = credential_version + 1 WHERE email = ?")
+                        .param(email).update();
+                return Optional.of(offer("steam", product, "PL"));
+            });
+            assertThat(browser.post(WISHLIST_ITEMS, batch(steamItem(8))).statusCode()).isEqualTo(401);
+            assertThat(jdbc.sql("SELECT count(*) FROM games WHERE title = ?").param(email).query(Long.class).single())
+                    .isZero();
+        }
+
+        @Test
+        void validatesTheEntireBatchBeforeLookups() throws Exception {
+            String tooMany = batch(java.util.Collections.nCopies(11, steamItem(1)).toArray(String[]::new));
+            assertThat(browser.post(WISHLIST_ITEMS, tooMany).statusCode()).isEqualTo(400);
+            for (String invalid : List.of(
+                    "{\"storeId\":\"steam\",\"dealId\":\"a\",\"region\":\"PL\"}",
+                    "{\"storeId\":\"steam\",\"productId\":\"4294967296\",\"region\":\"PL\"}",
+                    "{\"storeId\":\"steam\",\"productId\":\"1\",\"region\":\"ZZ\"}",
+                    "{\"storeId\":\"gog\",\"productId\":\"1\",\"dealId\":\"a\",\"region\":\"PL\"}",
+                    "{\"storeId\":\"gog\",\"region\":\"PL\"}",
+                    "{\"storeId\":\"gog\",\"productId\":\"1\",\"region\":\"PL\",\"targetPrice\":1.234}",
+                    "{\"storeId\":\"cheapshark:2\",\"productId\":\"1\",\"region\":\"US\"}",
+                    "{\"storeId\":\"cheapshark:2\",\"dealId\":\"a\",\"region\":\"PL\"}",
+                    "{\"storeId\":\"epic-games\",\"productId\":\"1\",\"region\":\"PL\"}")) {
+                var response = browser.post(WISHLIST_ITEMS, batch(steamItem(1), invalid));
+                assertThat(response.statusCode()).as(invalid).isEqualTo(400);
+                assertThat(json.readTree(response.body()).get("itemIndex").asInt()).isEqualTo(1);
+            }
+            verify(steam, never()).confirm(anyString(), anyString());
+            verify(gog, never()).confirm(anyString(), anyString());
+            verifyNoInteractions(cheapShark, cheapSharkCatalog);
+        }
+
+        @Test
+        void distinguishesMissingMismatchedAndThrottledOffersWithoutSaving() throws Exception {
+            when(steam.confirm(product, "PL")).thenAnswer(call -> Optional.of(offer("steam", product, "PL")));
+            when(gog.confirm(product, "PL")).thenReturn(Optional.empty())
+                    .thenReturn(Optional.of(offer("gog", product, "ES")))
+                    .thenThrow(StorefrontHttp.busy());
+            String request = batch(steamItem(5),
+                    "{\"storeId\":\"gog\",\"productId\":\"" + product + "\",\"region\":\"PL\"}");
+            for (int expected : List.of(404, 502, 503)) {
+                var response = browser.post(WISHLIST_ITEMS, request);
+                assertThat(response.statusCode()).isEqualTo(expected);
+                assertThat(json.readTree(response.body()).get("itemIndex").asInt()).isEqualTo(1);
+                if (expected == 503) {
+                    assertThat(response.headers().firstValue("Retry-After")).isPresent();
+                }
+            }
+            assertThat(jdbc.sql("SELECT count(*) FROM games WHERE title = ?").param(email).query(Long.class).single())
+                    .isZero();
+            verifyNoInteractions(cheapShark, cheapSharkCatalog);
+        }
     }
 
     private long createDisabledWishlistGame() {

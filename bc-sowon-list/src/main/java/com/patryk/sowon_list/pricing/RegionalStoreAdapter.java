@@ -8,6 +8,9 @@ import java.util.Set;
 public interface RegionalStoreAdapter {
     String storeId();
 
+    /** Validate locally so a bad item never triggers lookups earlier in the batch. */
+    void requireProductId(String productId);
+
     List<SearchPreview> search(String title, String region);
 
     Optional<ConfirmedOffer> confirm(String productId, String region);

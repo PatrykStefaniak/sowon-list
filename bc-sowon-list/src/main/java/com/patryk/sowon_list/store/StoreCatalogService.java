@@ -47,7 +47,7 @@ public class StoreCatalogService {
         Set<String> allowed = enabledCheapSharkSlugs();
         for (String slug : selectedSlugs) {
             if (!allowed.contains(slug)) {
-                throw invalidStore(slug);
+                throw new InvalidStore(slug);
             }
         }
         if (allowed.isEmpty()) {
@@ -66,7 +66,7 @@ public class StoreCatalogService {
                 if (snapshot.status() == Status.STALE) {
                     throw snapshot.refreshFailure();
                 }
-                throw invalidStore(slug);
+                throw new InvalidStore(slug);
             }
             providerIds.add(slug.substring(CheapSharkClient.STORE_ID_PREFIX.length()));
         }
@@ -86,8 +86,17 @@ public class StoreCatalogService {
         return new Snapshot(available, upstream.status(), upstream.refreshFailure());
     }
 
-    private static ResponseStatusException invalidStore(String slug) {
-        return new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown or inactive CheapShark store: " + slug);
+    public static final class InvalidStore extends ResponseStatusException {
+        private final String slug;
+
+        private InvalidStore(String slug) {
+            super(HttpStatus.BAD_REQUEST, "Unknown or inactive CheapShark store: " + slug);
+            this.slug = slug;
+        }
+
+        public String slug() {
+            return slug;
+        }
     }
 
     public record RegionalStore(String id, String name, String baseUrl, boolean searchAvailable,

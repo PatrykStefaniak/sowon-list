@@ -34,7 +34,8 @@ failures are not masked.
 ### Regional search configuration
 
 Enable `sowon.steam.enabled=true` or `sowon.gog.enabled=true` independently
-(defaults off). These switches expose search, **not** regional wishlist writes.
+(defaults off). Each switch enables regional search and verified wishlist adds
+for its store. Disabling it does not hide existing wishlist items.
 Leave them off for clients that only understand CheapShark results. Neither
 store requires a login, key or catalog import for these requests.
 
@@ -186,26 +187,37 @@ Send 1–10 selected offers in a single batch:
 ```json
 {
   "items": [
-    { "storeId": "cheapshark:2", "dealId": "example%3D", "region": "US", "targetPrice": 15.00 },
-    { "storeId": "cheapshark:3", "dealId": "another%3D", "region": "US" }
+    { "storeId": "steam", "productId": "620", "region": "PL", "targetPrice": 30.00 },
+    { "storeId": "gog", "productId": "2093619782", "region": "ES" },
+    { "storeId": "cheapshark:2", "dealId": "example%3D", "region": "US", "targetPrice": 15.00 }
   ]
 }
 ```
 
-Copy the search result's `storeId` (not the raw `storeID`), `dealID` (sent as
-`dealId`, unchanged and without re-encoding), and `region`. Only US CheapShark
-listings are supported for now. `targetPrice` is optional (omitted or null),
-uses the listing's USD currency, and accepts a nonnegative amount up to
-99999999.99 with at most two decimal places. The backend verifies the seller and
-current price with CheapShark; request data cannot set the listing price.
+Copy the result's `storeId` (not the raw `storeID`) and `region`. Send exactly
+one identifier, depending on the seller:
+
+| Seller | Identifier | Market |
+| --- | --- | --- |
+| Steam or GOG | `productId` as a decimal string, matching the selected edition | A country listed in that store's `markets` |
+| CheapShark seller | `dealID` sent as `dealId`, unchanged and without re-encoding | US only |
+
+`targetPrice` is an optional JSON number (omitted or null for no target) in
+the listing's currency, from 0 to 99999999.99 with at most two decimal places.
+The backend fetches current offers before opening the write transaction.
+Browser-supplied prices, currencies, links and metadata are not authoritative.
+Direct-only adds do not consult CheapShark.
 
 The batch is atomic. The first add creates or updates the seller product and its
 regional listing, then saves that listing for the user. Repeating a listing with the
 same target coalesces it, even if several deal IDs resolve to it. Different sellers
-remain separate, even when they share the same CheapShark product ID.
+remain separate, even when their product IDs match. The same product in two
+countries creates separate listings. Users watching the same listing share
+its price and history, but each has an independent target.
 
 The response has one result per distinct listing in first-seen order. A successful
-response contains only the items from that request, not the full wishlist:
+response contains only the items from that request, not the full wishlist.
+For example, sending just the CheapShark entry above could return:
 
 ```json
 {
@@ -219,7 +231,7 @@ response contains only the items from that request, not the full wishlist:
       "currency": "USD",
       "url": "https://www.cheapshark.com/redirect?dealID=example%3D",
       "currentPrice": 12.99,
-      "targetPrice": null,
+      "targetPrice": 15.00,
       "addedAt": "2026-12-13T19:00:00Z"
     }
   ]
@@ -232,12 +244,15 @@ Returns `201` if any item has `status: "added"` or `200` if all items have
 `gameID`. Neither `gameID` alone nor `dealID` alone is the saved listing key.
 Retries preserve the original `addedAt` and target, but can refresh the
 confirmed offer price. Price history records the first observation and changes,
-not unchanged observations.
+not unchanged observations. A fresh confirmation sets the next check to the
+observation time plus `sowon.pricing.refresh-interval` (default `PT12H`), including
+when the first watcher returns. This schedules no background requests by itself.
 
 Invalid input or an ineligible or mismatched seller returns `400`. A request
 with a valid CSRF token but no signed-in session returns `401`; a missing or
-invalid CSRF token returns `403`. Unknown deals return `404`. Conflicting
-targets on the same listing, including conflicts with existing saved items,
+invalid CSRF token returns `403`. Unknown deals and direct products without
+a confirmed quote in that market return `404`. A currency mismatch with a
+stored listing or conflicting targets on the same listing (including existing items)
 return `409` without changing any row in the batch. When present, `itemIndex`
 is a zero-based index into that request's `items`, not into the response or the
 full search results. Upstream failures use the same `502`, `503`, and `504`

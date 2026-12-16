@@ -4,11 +4,13 @@ import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -26,9 +28,14 @@ class WishlistRepository {
             """.stripTrailing();
 
     private final JdbcClient jdbc;
+    private final Duration refreshInterval;
 
-    WishlistRepository(JdbcClient jdbc) {
+    WishlistRepository(JdbcClient jdbc, @Value("${sowon.pricing.refresh-interval:PT12H}") Duration refreshInterval) {
+        if (!refreshInterval.isPositive()) {
+            throw new IllegalArgumentException("Expected a positive price refresh interval.");
+        }
         this.jdbc = jdbc;
+        this.refreshInterval = refreshInterval;
     }
 
     List<WishlistItem> findItems(long userId) {
@@ -108,12 +115,13 @@ class WishlistRepository {
     SavedListing saveListing(long gameId, PriceObservation item, String url) {
         BigDecimal price = item.currentPrice();
         String currency = item.currency();
+        OffsetDateTime nextCheck = item.checkedAt().plus(refreshInterval);
         Optional<Long> inserted = jdbc.sql("""
-                INSERT INTO listings (game_id, region_code, url, currency, current_price, last_checked_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO listings (game_id, region_code, url, currency, current_price, last_checked_at, next_check_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (game_id, region_code) DO NOTHING
                 RETURNING id
-                """).params(gameId, item.key().region(), url, currency, price, item.checkedAt())
+                """).params(gameId, item.key().region(), url, currency, price, item.checkedAt(), nextCheck)
                 .query(Long.class).optional();
         if (inserted.isPresent()) {
             var listing = new SavedListing(inserted.get(), url, currency, price, item.checkedAt());
@@ -128,15 +136,19 @@ class WishlistRepository {
                 .query((row, number) -> new SavedListing(row.getLong("id"), row.getString("url"),
                         row.getString("currency"), row.getBigDecimal("current_price"),
                         row.getObject("last_checked_at", OffsetDateTime.class))).single();
+        // All users' targets are denominated in the listing's original currency.
+        if (!previous.currency().equals(currency)) {
+            throw new CurrencyMismatch();
+        }
         if (previous.checkedAt() != null && item.checkedAt().isBefore(previous.checkedAt())) {
             return previous;
         }
         var current = new SavedListing(previous.id(), url, currency, price, item.checkedAt());
         jdbc.sql("""
-                UPDATE listings SET url = ?, currency = ?, current_price = ?, last_checked_at = ?, is_available = true
+                UPDATE listings SET url = ?, current_price = ?, last_checked_at = ?, next_check_at = ?, is_available = true
                 WHERE id = ?
-                """).params(current.url(), current.currency(), price, current.checkedAt(), previous.id()).update();
-        if (!Objects.equals(previous.price(), price) || !previous.currency().equals(current.currency())) {
+                """).params(current.url(), price, current.checkedAt(), nextCheck, previous.id()).update();
+        if (!Objects.equals(previous.price(), price)) {
             recordPrice(current);
         }
         return current;
@@ -173,6 +185,8 @@ class WishlistRepository {
             boolean isAvailable, OffsetDateTime lastCheckedAt, OffsetDateTime addedAt) {}
 
     record SavedListing(long id, String url, String currency, BigDecimal price, OffsetDateTime checkedAt) {}
+
+    static final class CurrencyMismatch extends RuntimeException {}
 
     record WishlistEntry(boolean added, BigDecimal targetPrice, OffsetDateTime addedAt) {}
 }

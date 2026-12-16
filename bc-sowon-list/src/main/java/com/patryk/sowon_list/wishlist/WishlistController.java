@@ -18,6 +18,8 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.ErrorResponseException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -30,7 +32,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.patryk.sowon_list.auth.PasswordAccounts.AccountPrincipal;
-import com.patryk.sowon_list.cheapshark.CheapSharkClient;
 import com.patryk.sowon_list.pricing.ListingKey;
 import com.patryk.sowon_list.wishlist.WishlistRepository.WishlistItem;
 import com.patryk.sowon_list.wishlist.WishlistService.SavedItem;
@@ -99,17 +100,30 @@ class WishlistController {
         return ResponseEntity.noContent().build();
     }
 
-    @ExceptionHandler(ResponseStatusException.class)
-    ResponseEntity<ProblemDetail> itemError(ResponseStatusException failure) {
-        return ResponseEntity.status(failure.getStatusCode()).body(failure.getBody());
+    @ExceptionHandler(ErrorResponseException.class)
+    ResponseEntity<ProblemDetail> itemError(ErrorResponseException failure) {
+        return ResponseEntity.status(failure.getStatusCode()).headers(failure.getHeaders()).body(failure.getBody());
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    ResponseEntity<ProblemDetail> invalidRequest(MethodArgumentNotValidException failure) {
+        ProblemDetail body = failure.getBody();
+        var field = failure.getBindingResult().getFieldError();
+        if (field != null && field.getField().startsWith("items[")) {
+            String path = field.getField();
+            body.setProperty("itemIndex", Integer.parseInt(path.substring(6, path.indexOf(']'))));
+        }
+        return ResponseEntity.badRequest().body(body);
     }
 
     record AddRequest(@NotEmpty @Size(max = 10) List<@NotNull @Valid AddItem> items) {}
 
     record AddItem(
-            @NotNull @Size(max = 32) @Pattern(regexp = CheapSharkClient.STORE_ID_PREFIX + "[0-9]+") String storeId,
-            @NotNull @Size(max = 256) @Pattern(regexp = "(?:[A-Za-z0-9+/_=-]|%(?:2[BbFf]|3[Dd]))++") String dealId,
-            @NotNull @Pattern(regexp = CheapSharkClient.REGION) String region,
+            @NotNull @Size(max = 32) @Pattern(regexp = "cheapshark:[0-9]+|[a-z][a-z0-9-]*") String storeId,
+            @Size(max = 256) @Pattern(regexp = "(?:[A-Za-z0-9+/_=-]|%(?:2[BbFf]|3[Dd]))++") String dealId,
+            @Pattern(regexp = "[1-9][0-9]{0,19}") String productId,
+            @NotNull @Pattern(regexp = REGION_CODE_PATTERN) String region,
+            @JsonDeserialize(using = TargetPriceDeserializer.class)
             @Digits(integer = 8, fraction = 2) @PositiveOrZero BigDecimal targetPrice) {}
 
     record AddResponse(List<SavedItem> items) {}
