@@ -1,7 +1,6 @@
 @use "./styles/theme";
 @use "./features/wishlist/wishlist-page";
 @use "./components/search/search";
-@use "./components/results/results";
 @use "./components/wishlist/wishlist";
 
 html,
@@ -69,15 +68,6 @@ body {
       color: theme.$green;
     }
   }
-}
-
-.discount {
-  background: oklch(0.86 0.25 145 / 0.15);
-  color: theme.$green;
-  padding: 0.1rem 0.4rem;
-  border-radius: 4px;
-  font-size: 0.7rem;
-  font-weight: 700;
 }
 
 .muted {

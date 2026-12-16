@@ -17,7 +17,8 @@ import {
 import type { Deal } from "@/lib/deals-api";
 import { MAX_WISHLIST_BATCH_SIZE, WishlistRequestError } from "@/lib/wishlist-api";
 import { toCatalogStoreId } from "@/lib/store-catalog";
-import { DealRow } from "./deal-row";
+import { DealRow } from "@/components/results/deal-row/deal-row";
+import "./results-panel.scss";
 
 type AddFailure = {
   accountId: string;
