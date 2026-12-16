@@ -97,7 +97,7 @@ body {
 
 @keyframes blink {
   50% {
-    opacity: 0;
+    background-color: transparent;
   }
 }
 
@@ -105,4 +105,14 @@ body {
   .blink {
     animation: none;
   }
+}
+
+.loading-spinner-container {
+  display: flex;
+  gap: 7px;
+}
+
+.loading-spinner-anim {
+  background-color: #3cf959;
+  animation: blink 1s steps(1) infinite;
 }

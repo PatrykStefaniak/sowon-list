@@ -4,6 +4,7 @@ import { useStores } from "@/hooks/use-stores";
 import { useAppSelector } from "@/stores/use-app-store";
 import { StoreCatalogRegional } from "./store-catalog-regional";
 import { StoreCatalogUs } from "./store-catalog-us";
+import { LoadingSpinner } from "../common/loading-spinner";
 
 export const StoreCatalog = () => {
   const retryStores = useStores();
@@ -14,19 +15,24 @@ export const StoreCatalog = () => {
 
   return (
     <div className="store-catalog">
-      <div className="panel__label">// stores ({picked.length || "all"})</div>
-      <StoreCatalogRegional />
-      <StoreCatalogUs />
-      {picked.length > 0 && (
-        <Button type="button" size="sm" variant="outline" onClick={clearStores}>
-          Clear store filters
-        </Button>
-      )}
-      {(status === "idle" || status === "loading") && (
-        <p className="muted" role="status">
-          {catalog ? "Refreshing stores…" : "Loading stores…"}
-        </p>
-      )}
+      <div>
+        <div className="panel__label">// stores ({picked.length || "all"})</div>
+        {/* {picked.length > 0 && (
+          <Button type="button" size="sm" variant="outline" onClick={clearStores}>
+            Clear store filters
+          </Button>
+        )} */}
+      </div>
+      {/* <StoreCatalogRegional />
+      <StoreCatalogUs /> */}
+      {/* {(status === "idle" || status === "loading") && ( */}
+      {
+        <>
+          <div className="muted" role="status">
+            <LoadingSpinner startText={catalog ? "Refreshing stores" : "Loading stores..."} />
+          </div>
+        </>
+      }
       {status === "failed" && (
         <p className="error" role="alert">
           {error}
