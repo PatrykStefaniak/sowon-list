@@ -11,8 +11,9 @@ import { searchUiSlice } from "@/stores/search-ui-slice";
 import { useAppDispatch } from "@/stores/use-app-store";
 import { dealTitleSchema } from "@/lib/deal-search-fields";
 import { useStoreDraft } from "@/hooks/use-store-draft";
-import { StoreCatalog } from "./store-catalog";
-import { SearchFilters } from "./search-filters";
+import { StoreCatalog } from "@/components/search/store-catalog/store-catalog";
+import { SearchFilters } from "@/components/search/search-filters/search-filters";
+import "./search-panel.scss";
 
 export const SearchPanel = () => {
   const { q, stores = [] } = homeRoute.useSearch();

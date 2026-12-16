@@ -1,6 +1,7 @@
 import { Input } from "@/components/common/input/input";
 import { Slider } from "@/components/common/slider/slider";
 import { homeRoute } from "@/features/wishlist/home-search";
+import "./search-filters.scss";
 
 export const SearchFilters = () => {
   const { maxPrice, minDiscount = 0 } = homeRoute.useSearch();

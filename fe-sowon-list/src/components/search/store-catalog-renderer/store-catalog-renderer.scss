@@ -1,0 +1,35 @@
+@use "../../../styles/theme";
+
+.stores {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid theme.$line;
+  background: oklch(0.1 0.02 160 / 0.4);
+  color: theme.$muted;
+  font-size: 0.75rem;
+  &:where(button) {
+    cursor: pointer;
+    &:hover {
+      color: theme.$text;
+      border-color: theme.$green-dim;
+    }
+  }
+  &:focus-visible {
+    outline: 2px solid theme.$green;
+    outline-offset: 2px;
+  }
+  &[aria-pressed="true"] {
+    color: theme.$green;
+    border-color: theme.$green;
+    background: oklch(0.86 0.25 145 / 0.1);
+    @include theme.glow(0.2);
+  }
+}

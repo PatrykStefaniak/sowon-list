@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { useAppSelector } from "@/stores/use-app-store";
-import { StoreCatalogRenderer } from "./store-catalog-renderer";
+import { StoreCatalogRenderer } from "@/components/search/store-catalog-renderer/store-catalog-renderer";
 
 export const StoreCatalogUs = () => {
   const catalog = useAppSelector((state) => state.storeCatalog.catalog);

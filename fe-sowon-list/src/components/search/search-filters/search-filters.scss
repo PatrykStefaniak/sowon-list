@@ -1,0 +1,25 @@
+@use "../../../styles/theme";
+
+.filters {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  &__item {
+    display: grid;
+    gap: 0.5rem;
+  }
+}
+
+.neon-slider {
+  [data-slot="slider-track"] {
+    background: oklch(0.3 0.04 160);
+  }
+  [data-slot="slider-range"] {
+    background: theme.$green;
+  }
+  [data-slot="slider-thumb"] {
+    border-color: theme.$green;
+    background: theme.$bg;
+    @include theme.glow(0.5);
+  }
+}

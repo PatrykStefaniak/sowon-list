@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { AccountPanel } from "@/components/account/account-panel";
 import { AppHeader } from "@/components/layout/app-header/app-header";
-import { SearchPanel } from "@/components/search/search-panel";
+import { SearchPanel } from "@/components/search/search-panel/search-panel";
 import { ResultsPanel } from "@/components/results/results-panel/results-panel";
 import { WishlistPanel } from "@/components/wishlist/wishlist-panel/wishlist-panel";
 import { getSearchIdentity, homeRoute } from "@/features/wishlist/home-search";

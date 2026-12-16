@@ -1,5 +1,6 @@
 import { Button } from "@/components/common/button/button";
 import { useStoreDraft } from "@/hooks/use-store-draft";
+import "./store-catalog-renderer.scss";
 
 type StoreCatalogRendererProps = {
   stores: ReadonlyArray<{ id: string; name: string }>;

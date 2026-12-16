@@ -1,0 +1,8 @@
+.store-catalog {
+  gap: 0.5rem;
+  display: grid;
+  &__group {
+    display: grid;
+    gap: 0.35rem;
+  }
+}

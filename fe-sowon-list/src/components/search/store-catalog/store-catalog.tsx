@@ -2,9 +2,10 @@ import { Button } from "@/components/common/button/button";
 import { useStoreDraft } from "@/hooks/use-store-draft";
 import { useStores } from "@/hooks/use-stores";
 import { useAppSelector } from "@/stores/use-app-store";
-import { StoreCatalogRegional } from "./store-catalog-regional";
-import { StoreCatalogUs } from "./store-catalog-us";
+import { StoreCatalogRegional } from "@/components/search/store-catalog-regional/store-catalog-regional";
+import { StoreCatalogUs } from "@/components/search/store-catalog-us/store-catalog-us";
 import { LoadingSpinner } from "@/components/common/loading-spinner/loading-spinner";
+import "./store-catalog.scss";
 
 export const StoreCatalog = () => {
   const retryStores = useStores();
