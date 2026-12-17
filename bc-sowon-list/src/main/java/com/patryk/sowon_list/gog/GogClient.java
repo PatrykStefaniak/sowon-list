@@ -27,6 +27,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 import com.patryk.sowon_list.pricing.ConfirmedOffer;
 import com.patryk.sowon_list.pricing.ListingKey;
 import com.patryk.sowon_list.pricing.PriceObservation;
+import com.patryk.sowon_list.pricing.PricingMetrics;
 import com.patryk.sowon_list.pricing.RegionalStoreAdapter;
 import com.patryk.sowon_list.pricing.RegionalStores;
 import com.patryk.sowon_list.pricing.StorefrontHttp;
@@ -45,15 +46,17 @@ public final class GogClient implements RegionalStoreAdapter {
     private static final Pattern IMAGE = Pattern.compile(
             "https://images(?:-[0-9]+)?\\.gog-statics\\.com/[a-zA-Z0-9_.-]+");
     private final StorefrontHttp http;
+    private final PricingMetrics.Counters metrics;
     private final Clock clock;
 
     @Autowired
-    GogClient(@Value("${sowon.gog.requests-per-minute:30}") int requestsPerMinute) {
-        this(StorefrontHttp.clientBuilder().build(), Clock.systemUTC(), requestsPerMinute);
+    GogClient(@Value("${sowon.gog.requests-per-minute:30}") int requestsPerMinute, PricingMetrics metrics) {
+        this(StorefrontHttp.clientBuilder().build(), Clock.systemUTC(), requestsPerMinute, metrics);
     }
 
-    GogClient(RestClient client, Clock clock, int requestsPerMinute) {
-        this.http = new StorefrontHttp(client, clock, requestsPerMinute);
+    GogClient(RestClient client, Clock clock, int requestsPerMinute, PricingMetrics metrics) {
+        this.metrics = metrics.gog;
+        this.http = new StorefrontHttp(client, clock, requestsPerMinute, this.metrics);
         this.clock = clock;
     }
 
@@ -80,8 +83,16 @@ public final class GogClient implements RegionalStoreAdapter {
             String name = text(product, "title");
             String url = listing(product.path("storeLink"));
             JsonNode price = product.path("price");
-            BigDecimal current = catalogAmount(price.path("finalMoney"), currency);
-            BigDecimal regular = catalogAmount(price.path("baseMoney"), currency);
+            JsonNode sale = price.path("finalMoney");
+            JsonNode base = price.path("baseMoney");
+            if (!currency.equals(text(sale, "currency")) || !currency.equals(text(base, "currency"))) {
+                if (sale.hasNonNull("currency") || base.hasNonNull("currency")) {
+                    metrics.currencyMismatch();
+                }
+                continue;
+            }
+            BigDecimal current = catalogAmount(sale);
+            BigDecimal regular = catalogAmount(base);
             if (id == null || name == null || url == null || current == null || regular == null
                     || current.compareTo(regular) > 0) {
                 continue;
@@ -123,6 +134,7 @@ public final class GogClient implements RegionalStoreAdapter {
         for (String id : productIds) {
             quote(id, region, currency).ifPresent(results::add);
         }
+        metrics.missingQuotes(productIds.size() - results.size());
         return List.copyOf(results);
     }
 
@@ -149,7 +161,8 @@ public final class GogClient implements RegionalStoreAdapter {
                         OffsetDateTime.now(clock));
             }
             if (match == null && !prices.isEmpty()) {
-                log.warn("GOG product {} in {} lacks {}; review market settings", id, region, currency);
+                metrics.currencyMismatch();
+                log.warn("GOG price in {} lacks {}; review market settings", region, currency);
             }
             return Optional.ofNullable(match);
         });
@@ -163,9 +176,9 @@ public final class GogClient implements RegionalStoreAdapter {
         return currency;
     }
 
-    private static BigDecimal catalogAmount(JsonNode money, String currency) {
+    private static BigDecimal catalogAmount(JsonNode money) {
         String amount = text(money, "amount");
-        if (!currency.equals(text(money, "currency")) || amount == null || !amount.matches("[0-9]+(?:\\.[0-9]+)?")) {
+        if (amount == null || !amount.matches("[0-9]+(?:\\.[0-9]+)?")) {
             return null;
         }
         BigDecimal value = new BigDecimal(amount);
@@ -173,8 +186,12 @@ public final class GogClient implements RegionalStoreAdapter {
     }
 
     // Unlike the catalog, the by-ID API uses hundredths with a currency suffix, including JPY.
-    private static BigDecimal priceAmount(String money, String currency) {
-        if (money == null || !money.matches("[0-9]{1,10} " + currency)) {
+    private BigDecimal priceAmount(String money, String currency) {
+        if (money == null || !money.matches("[0-9]{1,10} [A-Z]{3}")) {
+            throw badResponse();
+        }
+        if (!money.endsWith(" " + currency)) {
+            metrics.currencyMismatch();
             throw badResponse();
         }
         return new BigDecimal(money.substring(0, money.indexOf(' '))).movePointLeft(2);

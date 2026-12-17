@@ -44,6 +44,23 @@ class ListingRefreshRepository {
 
     record Claim(long id, ListingKey key, String currency, OffsetDateTime deadline) {}
 
+    record Backlog(String store, long watched, long due, long stale, long oldestDueSeconds) {}
+
+    /** A retry or lease advances next_check_at, but must not hide an aging confirmed price. */
+    List<Backlog> backlog(OffsetDateTime now, OffsetDateTime staleBefore) {
+        return jdbc.sql("""
+                SELECT s.slug, count(*) AS watched,
+                       count(*) FILTER (WHERE l.next_check_at <= :now) AS due,
+                       count(*) FILTER (WHERE l.last_checked_at IS NULL OR l.last_checked_at <= :stale) AS stale,
+                       greatest(0, floor(extract(epoch FROM (CAST(:now AS timestamptz) - min(l.next_check_at))))) AS age
+                """ + WATCHED + """
+                  AND (s.slug IN ('steam', 'gog') OR s.source = 'cheapshark')
+                GROUP BY s.slug ORDER BY s.slug
+                """).param("now", now).param("stale", staleBefore)
+                .query((row, i) -> new Backlog(row.getString("slug"), row.getLong("watched"), row.getLong("due"),
+                        row.getLong("stale"), row.getLong("age"))).list();
+    }
+
     @Transactional
     List<Claim> claim(String store, Set<String> regions, OffsetDateTime now) {
         if (regions.isEmpty()) {

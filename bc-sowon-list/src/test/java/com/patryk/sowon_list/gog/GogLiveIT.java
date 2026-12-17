@@ -7,12 +7,13 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 import com.patryk.sowon_list.pricing.ListingKey;
+import com.patryk.sowon_list.pricing.PricingMetrics;
 
 /** Opt in with -Dtest=GogLiveIT; the ordinary offline unit suite does not run *IT. */
 class GogLiveIT {
     @Test
     void findsConfirmsAndRefreshesTheSamePolishEdition() {
-        var client = new GogClient(30);
+        var client = new GogClient(30, new PricingMetrics());
         var key = new ListingKey("gog", "2093619782", "PL");
         var preview = client.search("Cyberpunk 2077", key.region()).stream()
                 .filter(item -> item.key().equals(key)).findFirst().orElseThrow();

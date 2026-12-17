@@ -25,8 +25,11 @@ import java.util.function.BiFunction;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -38,6 +41,7 @@ import com.patryk.sowon_list.cheapshark.CheapSharkClient;
 import com.patryk.sowon_list.pricing.ListingKey;
 import com.patryk.sowon_list.pricing.ListingObservation;
 import com.patryk.sowon_list.pricing.PriceObservation;
+import com.patryk.sowon_list.pricing.PricingMetrics;
 import com.patryk.sowon_list.pricing.RegionalStoreAdapter;
 import com.patryk.sowon_list.pricing.RegionalStores;
 import com.patryk.sowon_list.pricing.StorefrontHttp;
@@ -51,6 +55,8 @@ class PriceRefreshTests {
     @Autowired private JdbcClient jdbc;
     @Autowired private ListingRefreshRepository listings;
     @Autowired private WishlistRepository wishlist;
+    @Autowired private PricingReport report;
+    @Autowired private PricingMetrics metrics;
     @Autowired private PlatformTransactionManager transactions;
 
     // Committed fixtures under a unique store let independent transactions race without touching real listings.
@@ -146,6 +152,44 @@ class PriceRefreshTests {
         jdbc.sql("UPDATE stores SET slug = ?, source = 'cheapshark' WHERE id = ?").params(slug, storeId).update();
         assertThat(listings.claim(slug, MARKETS.keySet(), now)).isEmpty();
         verifyNoInteractions(catalog, client);
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void reportsOnlyAggregatesAndDoesNotMutateTheQueue(CapturedOutput output) {
+        String seller = cheapSharkSeller(storeId);
+        long watched = listing("983112377", "US", 2);
+        State before = state(watched);
+        metrics.steam.request(() -> "sensitive title");
+        metrics.gog.blocked();
+        report.report();
+        assertThat(output.getOut()).contains("Pricing source=steam Snapshot[requests=1",
+                "Pricing source=gog", "blocked=1", "Pricing source=cheapshark",
+                "Backlog[store=" + seller + ", watched=1")
+                .doesNotContain("sensitive title", "983112377", "@example.test");
+        assertThat(state(watched)).isEqualTo(before);
+        assertThat(metrics.drain().get("steam").requests()).isZero();
+    }
+
+    @Test
+    void backlogCountsListingsNotWatchersAndDistinguishesRetriesFromDueChecks() {
+        String seller = cheapSharkSeller(storeId);
+        long watched = listing("612", "US", 10);
+        listing("111", "US", 0);
+        long retry = listing("222", "US", 1);
+        jdbc.sql("UPDATE listings SET next_check_at = ?, last_checked_at = ? WHERE id = ?")
+                .params(START.plusHours(1), START.minusDays(1), retry).update();
+        long fresh = listing("333", "US", 1);
+        jdbc.sql("UPDATE listings SET next_check_at = ?, last_checked_at = ? WHERE id = ?")
+                .params(START.plusHours(12), START, fresh).update();
+        now = START.plusMinutes(5);
+        assertThat(listings.backlog(now, now.minusHours(12)))
+                .contains(new ListingRefreshRepository.Backlog(seller, 3, 1, 2, 300));
+        jdbc.sql("DELETE FROM wishlist_items WHERE listing_id = ?").param(watched).update();
+        assertThat(listings.backlog(now, now.minusHours(12)))
+                .contains(new ListingRefreshRepository.Backlog(seller, 2, 0, 1, 0));
+        jdbc.sql("UPDATE stores SET enabled = false WHERE id = ?").param(storeId).update();
+        assertThat(listings.backlog(now, now.minusHours(12))).noneMatch(row -> row.store().equals(seller));
     }
 
     @Test

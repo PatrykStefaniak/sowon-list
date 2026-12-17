@@ -31,16 +31,18 @@ public final class StorefrontHttp {
     private final RestClient client;
     private final Clock clock;
     private final int requestsPerMinute;
+    private final PricingMetrics.Counters metrics;
     private final Deque<Instant> requests = new ArrayDeque<>();
     private Instant retryAt = Instant.MIN;
 
-    public StorefrontHttp(RestClient client, Clock clock, int requestsPerMinute) {
+    public StorefrontHttp(RestClient client, Clock clock, int requestsPerMinute, PricingMetrics.Counters metrics) {
         if (requestsPerMinute < 1) {
             throw new IllegalArgumentException("Expected a positive storefront request budget.");
         }
         this.client = client;
         this.clock = clock;
         this.requestsPerMinute = requestsPerMinute;
+        this.metrics = metrics;
     }
 
     public static RestClient.Builder clientBuilder() {
@@ -61,14 +63,16 @@ public final class StorefrontHttp {
     public Optional<JsonNode> find(URI uri) {
         reserveRequest();
         try {
-            JsonNode body = client.get().uri(uri).retrieve()
-                    .onStatus(status -> status.is3xxRedirection(), (request, response) -> {
-                        throw badResponse();
-                    }).body(JsonNode.class);
-            if (body == null || body.isNull()) {
-                throw badResponse();
-            }
-            return Optional.of(body);
+            return metrics.request(() -> {
+                JsonNode body = client.get().uri(uri).retrieve()
+                        .onStatus(status -> status.is3xxRedirection(), (request, response) -> {
+                            throw badResponse();
+                        }).body(JsonNode.class);
+                if (body == null || body.isNull()) {
+                    throw badResponse();
+                }
+                return Optional.of(body);
+            });
         } catch (RestClientResponseException failure) {
             if (failure.getStatusCode().value() == 404) {
                 return Optional.empty();
@@ -97,6 +101,7 @@ public final class StorefrontHttp {
             retryAt = later(retryAt, requests.getFirst().plusSeconds(60));
         }
         if (now.isBefore(retryAt)) {
+            metrics.blocked();
             throw new Unavailable(HttpStatus.SERVICE_UNAVAILABLE, retryAt, null);
         }
         requests.addLast(now);

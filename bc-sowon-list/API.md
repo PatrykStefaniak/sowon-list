@@ -44,6 +44,10 @@ MX/MXN, NZ/NZD, PL/PLN, US/USD and EUR for DE, ES, FR, IT, NL and PT. Each
 country has its own listing even when currencies match. These are tested
 SowonList markets, not exhaustive provider coverage.
 
+All three pricing clients use a 2-second connect and 5-second read timeout.
+Anonymous storefront responses are not guaranteed API contracts. Verify terms,
+permitted polling frequency and linking requirements before production use.
+
 ### Steam adapter
 
 `sowon.steam.batch-size` defaults to 3 app IDs per country for price refresh.
@@ -189,6 +193,56 @@ or invalid quotes do not mark a listing unavailable. Failures retain the
 previous price, currency, availability and last confirmed timestamp. Retries
 back off from five minutes to an hour based on how overdue the listing is,
 respect longer provider cooldowns and add up to one minute of jitter.
+
+### Pricing monitoring and rollout
+
+The backend writes INFO summaries to the `PricingReport` logger every
+`sowon.pricing.report-interval` (default `PT15M`, also the initial delay).
+For a local check, set it to `PT1M` and restart. This is independent of
+polling: it reads the queue but never makes an external call or claims work.
+No new HTTP endpoint, credentials or monitoring service is required.
+
+| Log field | Meaning |
+|---|---|
+| `requests`, `meanMs`, `maxMs` | Completed outbound requests and mean/maximum elapsed milliseconds including decoding, across search, confirmation, catalog and refresh. |
+| `failures`, `throttled`, `blocked` | HTTP/client errors (including 404 and 429), the subset returning 429, and calls stopped locally by a budget or cooldown before sending. |
+| `missingQuotes`, `currencyMismatches` | Requested listings omitted from completed refresh results, and rejected currency mismatches across operations. A mismatched refresh can count in both. |
+| `watched`, `due`, `oldestDueSeconds` | Listings with at least one watcher, those due now, and the age of the oldest due time (zero if none). |
+| `stale` | Watched listings never checked or last checked at least one refresh interval ago, even during a retry or lease. |
+
+Request counters reset each report and on restart. They are per instance and
+source (`steam`, `gog`, `cheapshark`); a shared CheapShark request is counted
+once. Queue figures are database snapshots per enabled seller, including
+paused sources, with unwatched listings excluded. Do not sum those snapshots
+across instances. Reports contain no accounts, search terms or listing IDs.
+
+1. Deploy the compatible frontend before enabling a direct store. Enable one
+   adapter at a time with polling off. For example, check
+   `GET /api/deals/search?title=Portal%202&region=PL&storeIds=steam` or
+   `GET /api/deals/search?title=Cyberpunk%202077&region=ES&storeIds=gog`.
+   Compare the saved edition, market and currency with the storefront in
+   that country; don't compare a different account market or a converted price.
+2. With usage terms confirmed, enable refresh for that source only. Watch
+   successive reports. A growing oldest due age suggests capacity or eligibility
+   problems. Rising stale counts with few due items can indicate repeated
+   retries. Check provider errors, country mappings and the configured store
+   list before increasing budgets. Back off on 429s; never substitute a quote.
+3. To roll back, remove the source from `sowon.pricing.refresh-stores`, or set
+   `sowon.pricing.refresh-enabled=false` for all workers. To also stop direct
+   search and confirmation, set `sowon.steam.enabled=false` or
+   `sowon.gog.enabled=false`. Restart each instance. Existing wishlist reads,
+   targets and history do not depend on these switches. Re-enabling picks up
+   due work; no data reset or migration is needed.
+
+**Optional live acceptance test** (local development PostgreSQL only): run
+`.\mvnw.cmd test "-Dtest=StoreRolloutLiveIT"` from the backend. It creates a
+uniquely named test schema through Flyway, uses two test users per source,
+and drops that schema after the tests. The database role needs schema creation
+rights. This calls real storefronts for Steam PL, GOG ES and a CheapShark US
+seller. It checks search against saved and refreshed prices, shared listings,
+history, reads with automatic scheduling disabled, and no refresh after both
+users remove the item. Prices are compared within a run, not against constants.
+The normal test suite excludes live checks.
 
 ## `GET /api/wishlist/items`
 

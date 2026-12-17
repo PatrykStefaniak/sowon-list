@@ -15,7 +15,7 @@ import com.patryk.sowon_list.gog.GogClient;
 import com.patryk.sowon_list.steam.SteamClient;
 
 /** Opt-in: use a small group of countries at a time to stay within the storefront budgets. */
-@SpringBootTest(classes = {RegionalStores.class, SteamClient.class, GogClient.class},
+@SpringBootTest(classes = {RegionalStores.class, PricingMetrics.class, SteamClient.class, GogClient.class},
         webEnvironment = SpringBootTest.WebEnvironment.NONE,
         properties = {"sowon.steam.enabled=true", "sowon.gog.enabled=true"})
 class RegionalMarketsLiveIT {

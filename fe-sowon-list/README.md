@@ -35,6 +35,10 @@ Search is public. Wishlist writes use the session cookie and a CSRF token.
 Saved prices and availability are stored snapshots, not live checks. The old
 browser-local wishlist is not imported; add those listings again while signed in.
 
+The backend [refresh and rollout settings](../bc-sowon-list/API.md#pricing-monitoring-and-rollout)
+control price checks. Reload the wishlist to read a newly saved price. Pausing
+refresh does not disable wishlist reads or require a frontend rebuild.
+
 For local signup and password recovery testing, run an SMTP capture service
 such as Mailpit on port 1025. The confirmation email opens
 `http://localhost:5173/verify-email#token=…` and asks for the original signup

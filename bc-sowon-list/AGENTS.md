@@ -16,6 +16,7 @@ These instructions apply to this backend module. Keep backend-only tasks here; d
 - Use enabled CheapShark store rows and the provider's active catalog to determine eligible US-only sellers. Use the actual seller ID, not where the game can be redeemed. Do not use CheapShark prices as a fallback for other markets.
 - Steam and GOG adapters are off by default. When enabled, verify direct wishlist adds by product ID and country. Resolve offers before opening the atomic write transaction; recheck account and store eligibility under lock.
 - [Background refresh](API.md#background-price-refresh) is independently opt-in. Claim only due, watched listings. Keep direct stores separate from optional CheapShark US/USD batches (group by game ID, match by seller). Recheck demand before provider calls and writes, keep network I/O outside transactions, and never treat an omitted quote as a zero price or a delisting.
+- Keep [pricing reports](API.md#pricing-monitoring-and-rollout) aggregate-only. Do not add account, query, URL or product labels. Keep real storefront checks in opt-in `*LiveIT` tests, not the regular Maven suite.
 
 ## Local verification
 

@@ -25,6 +25,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 import com.patryk.sowon_list.pricing.ConfirmedOffer;
 import com.patryk.sowon_list.pricing.ListingKey;
 import com.patryk.sowon_list.pricing.PriceObservation;
+import com.patryk.sowon_list.pricing.PricingMetrics;
 import com.patryk.sowon_list.pricing.RegionalStoreAdapter;
 import com.patryk.sowon_list.pricing.RegionalStores;
 import com.patryk.sowon_list.pricing.StorefrontHttp;
@@ -37,20 +38,22 @@ public final class SteamClient implements RegionalStoreAdapter {
     private static final Logger log = LoggerFactory.getLogger(SteamClient.class);
     private static final String STORE = "https://store.steampowered.com";
     private final StorefrontHttp http;
+    private final PricingMetrics.Counters metrics;
     private final Clock clock;
     private final int batchSize;
 
     @Autowired
     SteamClient(@Value("${sowon.steam.batch-size:3}") int batchSize,
-            @Value("${sowon.steam.requests-per-minute:30}") int requestsPerMinute) {
-        this(StorefrontHttp.clientBuilder().build(), Clock.systemUTC(), batchSize, requestsPerMinute);
+            @Value("${sowon.steam.requests-per-minute:30}") int requestsPerMinute, PricingMetrics metrics) {
+        this(StorefrontHttp.clientBuilder().build(), Clock.systemUTC(), batchSize, requestsPerMinute, metrics);
     }
 
-    SteamClient(RestClient client, Clock clock, int batchSize, int requestsPerMinute) {
+    SteamClient(RestClient client, Clock clock, int batchSize, int requestsPerMinute, PricingMetrics metrics) {
         if (batchSize < 1) {
             throw new IllegalArgumentException("Expected a positive Steam batch size.");
         }
-        this.http = new StorefrontHttp(client, clock, requestsPerMinute);
+        this.metrics = metrics.steam;
+        this.http = new StorefrontHttp(client, clock, requestsPerMinute, this.metrics);
         this.clock = clock;
         this.batchSize = batchSize;
     }
@@ -137,10 +140,6 @@ public final class SteamClient implements RegionalStoreAdapter {
                     continue;
                 }
                 JsonNode overview = data.path("price_overview");
-                String currency = text(overview, "currency");
-                if (currency != null && !currency.equals(RegionalStores.markets(storeId()).get(region))) {
-                    log.warn("Unexpected Steam currency for app {} in {}; review market settings", id, region);
-                }
                 Price price = price(overview, region);
                 if (price != null) {
                     observations.add(new PriceObservation(new ListingKey(storeId(), id, region),
@@ -148,6 +147,7 @@ public final class SteamClient implements RegionalStoreAdapter {
                 }
             }
         }
+        metrics.missingQuotes(ids.size() - observations.size());
         return List.copyOf(observations);
     }
 
@@ -174,10 +174,14 @@ public final class SteamClient implements RegionalStoreAdapter {
 
     private Price price(JsonNode node, String region) {
         String currency = text(node, "currency");
+        if (currency != null && !currency.equals(RegionalStores.markets(storeId()).get(region))) {
+            metrics.currencyMismatch();
+            log.warn("Unexpected Steam currency in {}; review market settings", region);
+            return null;
+        }
         BigDecimal current = amount(node.path("final"));
         BigDecimal regular = amount(node.path("initial"));
-        if (!RegionalStores.markets(storeId()).get(region).equals(currency)
-                || current == null || regular == null || current.compareTo(regular) > 0) {
+        if (currency == null || current == null || regular == null || current.compareTo(regular) > 0) {
             return null;
         }
         return new Price(currency, current, regular);

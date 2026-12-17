@@ -28,6 +28,7 @@ import org.springframework.test.web.client.MockRestServiceServer;
 
 import com.patryk.sowon_list.pricing.ListingKey;
 import com.patryk.sowon_list.pricing.PriceObservation;
+import com.patryk.sowon_list.pricing.PricingMetrics;
 import com.patryk.sowon_list.pricing.RegionalStores;
 import com.patryk.sowon_list.pricing.StorefrontHttp;
 import com.patryk.sowon_list.pricing.StorefrontHttp.Unavailable;
@@ -55,12 +56,13 @@ class GogClientTests {
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-12-16T12:00:00Z"), ZoneOffset.UTC);
     private MockRestServiceServer server;
     private GogClient client;
+    private final PricingMetrics metrics = new PricingMetrics();
 
     @BeforeEach
     void setUp() {
         var builder = StorefrontHttp.clientBuilder();
         server = MockRestServiceServer.bindTo(builder).build();
-        client = new GogClient(builder.build(), CLOCK, 30);
+        client = new GogClient(builder.build(), CLOCK, 30, metrics);
     }
 
     @AfterEach
@@ -70,7 +72,8 @@ class GogClientTests {
 
     @Test
     void registersOnlyWhenExplicitlyEnabled() {
-        var context = new ApplicationContextRunner().withUserConfiguration(GogClient.class, RegionalStores.class);
+        var context = new ApplicationContextRunner()
+                .withUserConfiguration(GogClient.class, RegionalStores.class, PricingMetrics.class);
         context.run(app -> assertThat(app.getBean(RegionalStores.class).adapter("gog", "PL")).isEmpty());
         context.withPropertyValues("sowon.gog.enabled=true").run(app ->
                 assertThat(app.getBean(RegionalStores.class).adapter("gog", "PL")).contains(app.getBean(GogClient.class)));
@@ -133,6 +136,10 @@ class GogClientTests {
         json(PRICES, prices(USD));
         json(PRICES.replace(BASE, ULTIMATE), prices(PLN.replace("5969 PLN", "0 PLN")));
         var results = client.refresh(new LinkedHashSet<>(List.of(BASE, ULTIMATE)), "PL");
+        var stats = metrics.drain().get("gog");
+        assertThat(stats.requests()).isEqualTo(2);
+        assertThat(stats.missingQuotes()).isOne();
+        assertThat(stats.currencyMismatches()).isOne();
         assertThat(results).singleElement().satisfies(quote -> {
             assertThat(quote.key()).isEqualTo(new ListingKey("gog", ULTIMATE, "PL"));
             assertThat(quote.currentPrice()).isZero();
@@ -185,6 +192,7 @@ class GogClientTests {
         json(PRODUCT, METADATA);
         json(PRICES, prices(PLN.replace("5969 PLN", amount)));
         assertBadConfirmation();
+        assertThat(metrics.drain().get("gog").currencyMismatches()).isEqualTo(amount.endsWith("EUR") ? 1 : 0);
     }
 
     @Test

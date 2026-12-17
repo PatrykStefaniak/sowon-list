@@ -34,6 +34,7 @@ import org.springframework.web.client.RestClient;
 
 import com.patryk.sowon_list.pricing.ListingKey;
 import com.patryk.sowon_list.pricing.PriceObservation;
+import com.patryk.sowon_list.pricing.PricingMetrics;
 import com.patryk.sowon_list.pricing.RegionalStores;
 import com.patryk.sowon_list.pricing.StorefrontHttp;
 import com.patryk.sowon_list.pricing.StorefrontHttp.Unavailable;
@@ -49,6 +50,7 @@ class SteamClientTests {
     private MockRestServiceServer server;
     private RestClient http;
     private SteamClient client;
+    private final PricingMetrics metrics = new PricingMetrics();
 
     @BeforeEach
     void setUp() {
@@ -57,7 +59,7 @@ class SteamClientTests {
         var builder = StorefrontHttp.clientBuilder();
         server = MockRestServiceServer.bindTo(builder).build();
         http = builder.build();
-        client = new SteamClient(http, clock, 3, 30);
+        client = new SteamClient(http, clock, 3, 30, metrics);
     }
 
     @AfterEach
@@ -67,7 +69,8 @@ class SteamClientTests {
 
     @Test
     void registersOnlyWhenExplicitlyEnabled() {
-        var context = new ApplicationContextRunner().withUserConfiguration(SteamClient.class, RegionalStores.class);
+        var context = new ApplicationContextRunner()
+                .withUserConfiguration(SteamClient.class, RegionalStores.class, PricingMetrics.class);
         context.run(app -> assertThat(app.getBean(RegionalStores.class).adapter("steam", "PL")).isEmpty());
         context.withPropertyValues("sowon.steam.enabled=true").run(app ->
                 assertThat(app.getBean(RegionalStores.class).adapter("steam", "PL"))
@@ -158,6 +161,10 @@ class SteamClientTests {
                 """);
         var ids = new LinkedHashSet<>(List.of("620", "220", "730", "1", "2", "3", "4", "5"));
         var result = client.refresh(ids, "PL");
+        var stats = metrics.drain().get("steam");
+        assertThat(stats.requests()).isEqualTo(3);
+        assertThat(stats.missingQuotes()).isEqualTo(5);
+        assertThat(stats.currencyMismatches()).isOne();
         assertThat(result).extracting(p -> p.key().productId()).containsExactly("620", "220", "3");
         assertThat(result).extracting(PriceObservation::currentPrice)
                 .containsExactly(new BigDecimal("40.49"), new BigDecimal("5.00"), new BigDecimal("0.00"));
@@ -165,7 +172,7 @@ class SteamClientTests {
 
     @Test
     void respectsConfiguredBatchSize() {
-        client = new SteamClient(http, clock, 1, 30);
+        client = new SteamClient(http, clock, 1, 30, metrics);
         json(DETAILS + "620&cc=es&filters=price_overview", "{\"620\":{\"success\":false}}");
         json(DETAILS + "220&cc=es&filters=price_overview", """
                 {"220":{"success":true,"data":{"price_overview":{"currency":"EUR","initial":969,"final":969}}}}
@@ -185,7 +192,7 @@ class SteamClientTests {
         assertThatIllegalArgumentException().isThrownBy(() -> client.refresh(Set.of("1", "2?"), "JP"));
         assertThatIllegalArgumentException().isThrownBy(() -> client.search("Portal", "ZZ"));
         assertThat(client.refresh(Set.of(), "US")).isEmpty();
-        assertThatIllegalArgumentException().isThrownBy(() -> new SteamClient(http, clock, 0, 30));
+        assertThatIllegalArgumentException().isThrownBy(() -> new SteamClient(http, clock, 0, 30, metrics));
     }
 
     @Test
@@ -215,6 +222,13 @@ class SteamClientTests {
                 .isEqualTo(failure.retryAt());
         when(clock.instant()).thenReturn(START.plusSeconds(90));
         assertThat(client.refresh(Set.of("620"), "PL")).isEmpty();
+        var stats = metrics.drain().get("steam");
+        assertThat(stats.requests()).isEqualTo(2);
+        assertThat(stats.failures()).isOne();
+        assertThat(stats.throttled()).isOne();
+        assertThat(stats.blocked()).isOne();
+        assertThat(stats.maxMs()).isGreaterThanOrEqualTo(stats.meanMs());
+        assertThat(metrics.drain().get("steam").requests()).isZero();
     }
 
     @Test
@@ -234,13 +248,13 @@ class SteamClientTests {
 
     @Test
     void limitsTheRollingRequestBudgetWithoutSleepingOrSharingAcrossClients() {
-        client = new SteamClient(http, clock, 1, 1);
+        client = new SteamClient(http, clock, 1, 1, metrics);
         json(SEARCH, "{\"items\":[]}");
         json(SEARCH, "{\"items\":[]}");
         json(SEARCH, "{\"items\":[]}");
         client.search("Portal", "PL");
         assertThat(searchFailure().retryAt()).isEqualTo(START.plusSeconds(60));
-        new SteamClient(http, clock, 1, 1).search("Portal", "PL");
+        new SteamClient(http, clock, 1, 1, metrics).search("Portal", "PL");
         when(clock.instant()).thenReturn(START.plusSeconds(60));
         client.search("Portal", "PL");
     }

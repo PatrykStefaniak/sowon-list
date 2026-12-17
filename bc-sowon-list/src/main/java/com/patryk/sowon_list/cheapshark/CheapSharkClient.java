@@ -38,6 +38,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.patryk.sowon_list.pricing.ConfirmedOffer;
 import com.patryk.sowon_list.pricing.ListingKey;
 import com.patryk.sowon_list.pricing.PriceObservation;
+import com.patryk.sowon_list.pricing.PricingMetrics;
 import com.patryk.sowon_list.pricing.StorefrontHttp;
 
 @Component
@@ -57,15 +58,17 @@ public class CheapSharkClient {
     private static final BigDecimal UNLIMITED_PRICE = BigDecimal.valueOf(50);
 
     private final RestClient http;
+    private final PricingMetrics.Counters metrics;
     private final Clock clock;
     private final AtomicReference<Instant> blockedUntil = new AtomicReference<>(Instant.MIN);
 
     @Autowired
-    CheapSharkClient(@Value("${sowon.cheapshark.base-url}") String baseUrl) {
-        this(createHttpClient(baseUrl), Clock.systemUTC());
+    CheapSharkClient(@Value("${sowon.cheapshark.base-url}") String baseUrl, PricingMetrics metrics) {
+        this(createHttpClient(baseUrl), Clock.systemUTC(), metrics);
     }
 
-    CheapSharkClient(RestClient http, Clock clock) {
+    CheapSharkClient(RestClient http, Clock clock, PricingMetrics metrics) {
+        this.metrics = metrics.cheapShark;
         this.http = http;
         this.clock = clock;
     }
@@ -157,6 +160,7 @@ public class CheapSharkClient {
                 }
             }
         }
+        metrics.missingQuotes(watched.size() - quotes.size());
         return quotes;
     }
 
@@ -197,14 +201,17 @@ public class CheapSharkClient {
             boolean dealLookup) {
         Instant retryAt = blockedUntil.get();
         if (clock.instant().isBefore(retryAt)) {
+            metrics.blocked();
             throw new UnavailableException(HttpStatus.SERVICE_UNAVAILABLE, retryAt, null);
         }
         try {
-            T body = request.retrieve().body(type);
-            if (body == null) {
-                throw new UnavailableException(HttpStatus.BAD_GATEWAY, null, null);
-            }
-            return body;
+            return metrics.request(() -> {
+                T body = request.retrieve().body(type);
+                if (body == null) {
+                    throw new UnavailableException(HttpStatus.BAD_GATEWAY, null, null);
+                }
+                return body;
+            });
         } catch (RestClientResponseException failure) {
             if (dealLookup && failure.getStatusCode().value() == 404) {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND, "CheapShark deal not found.");

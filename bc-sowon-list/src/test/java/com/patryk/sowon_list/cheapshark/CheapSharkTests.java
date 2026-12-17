@@ -27,6 +27,7 @@ import org.springframework.web.server.ResponseStatusException;
 import com.patryk.sowon_list.cheapshark.CheapSharkCatalog.Status;
 import com.patryk.sowon_list.cheapshark.CheapSharkClient.UnavailableException;
 import com.patryk.sowon_list.pricing.ListingKey;
+import com.patryk.sowon_list.pricing.PricingMetrics;
 
 class CheapSharkTests {
     private static final String BASE_URL = "https://cheapshark.example/api/1.0";
@@ -36,6 +37,7 @@ class CheapSharkTests {
     private final Clock clock = mock(Clock.class);
     private MockRestServiceServer http;
     private CheapSharkClient client;
+    private final PricingMetrics metrics = new PricingMetrics();
     private CheapSharkCatalog catalog;
 
     @BeforeEach
@@ -43,7 +45,7 @@ class CheapSharkTests {
         when(clock.instant()).thenReturn(START);
         RestClient.Builder builder = RestClient.builder().baseUrl(BASE_URL);
         http = MockRestServiceServer.bindTo(builder).build();
-        client = new CheapSharkClient(builder.build(), clock);
+        client = new CheapSharkClient(builder.build(), clock, metrics);
         catalog = new CheapSharkCatalog(client, clock);
     }
 
@@ -145,6 +147,9 @@ class CheapSharkTests {
         assertThat(quotes.get(first).price().currency()).isEqualTo("USD");
         assertThat(quotes.get(first).url()).isEqualTo("https://www.cheapshark.com/redirect?dealID=Ab%2B%2F%3D");
         assertThat(quotes.get(second).price().currentPrice()).isZero();
+        var stats = metrics.drain().get("cheapshark");
+        assertThat(stats.requests()).isOne();
+        assertThat(stats.missingQuotes()).isEqualTo(4);
         http.verify();
     }
 
@@ -157,6 +162,10 @@ class CheapSharkTests {
                 .retryAt()).isEqualTo(START.plusSeconds(900));
         assertThat(catchThrowableOfType(UnavailableException.class, () -> client.lookupDeal("example"))
                 .retryAt()).isEqualTo(START.plusSeconds(900));
+        var stats = metrics.drain().get("cheapshark");
+        assertThat(stats.requests()).isOne();
+        assertThat(stats.throttled()).isOne();
+        assertThat(stats.blocked()).isOne();
         http.verify();
     }
 
