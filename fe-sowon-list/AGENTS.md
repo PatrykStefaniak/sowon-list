@@ -15,30 +15,39 @@ the task explicitly requires work in the sibling backend project.
 
 ## Where code belongs
 
-| Location                                    | Responsibility                                                                |
-| ------------------------------------------- | ----------------------------------------------------------------------------- |
-| `src/routes/index.tsx`                      | Register `/` and connect the page component.                                  |
-| `index.html`, `src/main.tsx`                | Document metadata, global styles, and browser entry point.                    |
-| `src/routes/__root.tsx`                     | Query and Redux providers, route boundaries.                                  |
-| `src/features/wishlist/wishlist-page.tsx`   | Compose the page and coordinate shared search, selection, and wishlist state. |
-| `src/features/wishlist/wishlist-queries.ts` | Deal search hook.                                                             |
-| `src/features/wishlist/use-wishlist.ts`     | Account-scoped wishlist query and writes.                                      |
-| `src/components/common/`                    | Reusable UI primitives and controls.                                          |
-| `src/components/layout/`                    | Header and application error/not-found views.                                 |
-| `src/components/search/`                    | Search form, store selection, and filters.                                    |
-| `src/components/results/`                   | Results panel and deal rows.                                                  |
-| `src/components/wishlist/`                  | Wishlist panel, items, and target inputs.                                     |
-| `src/hooks/`                                | Shared hooks.                                                                 |
-| `src/lib/`                                  | Utilities, wishlist rules, API clients and schemas.                           |
-| `src/test/`                                 | Vitest tests and jsdom setup.                                                 |
+| Location                                    | Responsibility                                               |
+| ------------------------------------------- | ------------------------------------------------------------ |
+| `src/routes/index.tsx`                      | Register `/` and connect the page component.                 |
+| `index.html`, `src/main.tsx`                | Document metadata, global styles, and browser entry point.   |
+| `src/routes/__root.tsx`                     | Query and Redux providers, route boundaries.                 |
+| `src/features/wishlist/wishlist-page/`      | Page composition, styles, and integration tests by workflow. |
+| `src/features/wishlist/home-search.ts`      | Shared URL validation, home route API, and search identity.  |
+| `src/features/wishlist/wishlist-queries.ts` | Deal search hook.                                            |
+| `src/features/wishlist/use-wishlist.ts`     | Account-scoped wishlist query and writes.                    |
+| `src/components/common/`                    | Reusable UI primitives and controls.                         |
+| `src/components/account/`                   | Sign-in, registration, recovery, and account management.     |
+| `src/components/layout/`                    | Header and application error/not-found views.                |
+| `src/components/search/`                    | Search form, store selection, and filters.                   |
+| `src/components/results/`                   | Results panel and deal rows.                                 |
+| `src/components/wishlist/`                  | Wishlist panel, items, and target inputs.                    |
+| `src/hooks/`                                | Shared hooks.                                                |
+| `src/lib/`                                  | Utilities, wishlist rules, API clients and schemas.          |
+| `src/test/`                                 | Shared jsdom setup, fixtures, mock API, and page renderer.   |
 
 Organize components by the part of the page they serve. Place reusable controls
 in `common/`; avoid redundant `home/` or `common/ui/` layers. Keep routing files
 small and put feature orchestration in the existing feature modules. Do not
 duplicate state ownership across extracted section components.
 
-The `@/` alias resolves to `src/`. The shadcn UI alias in `components.json`
-resolves to `@/components/common`; keep it aligned with component locations.
+Give each component or feature page a kebab-case folder matching its filename,
+for example `src/components/search/search-panel/search-panel.tsx`. Keep related
+compound primitives together. Keep shared hooks and utilities flat unless they
+need supporting files of their own.
+
+Use relative imports within a component folder and `@/` (the `src/` alias)
+across component folders. Keep the shadcn UI alias in `components.json` set to
+`@/components/common`. Move generated controls into matching folders and update
+their imports, including references between controls. Keep only controls in use.
 
 ## Imports, exports, and types
 
@@ -95,12 +104,11 @@ resolves to `@/components/common`; keep it aligned with component locations.
 
 ## Styling and build configuration
 
-- Put shared application styles in `src/styles.scss` and reusable Sass values
-  and mixins in `src/styles/_theme.scss`. Keep custom styles alongside their owners:
-  use one SCSS partial per component group or feature page by default, and split
-  into per-component partials when that clarifies ownership. Utility-only folders
-  don't need an SCSS file. Register each partial once with `@use` in
-  `src/styles.scss`, not in individual TSX files.
+- Import component or page styles once from the owning TSX file, for example
+  `import "./search-panel.scss";`. Do not register these files in `src/styles.scss`.
+  Skip the stylesheet when utilities and shared styles suffice.
+- Reserve `src/styles.scss` for global and shared rules. Use Sass `@use` to
+  access values and mixins from `src/styles/_theme.scss` where needed.
 - Preserve existing class names, responsive behavior, accessibility labels, and
   reduced-motion behavior during structural refactors.
 - Tailwind v4 and the shadcn theme live in `src/tailwind.css`, which the entry point
@@ -130,6 +138,11 @@ For code changes, run checks appropriate to the change. Structural refactors
 should pass type checking, lint, tests, and a production build. Format touched
 files with Prettier; avoid an unrelated repository-wide formatting sweep.
 Documentation-only changes do not require the application test/build suite.
+
+Colocate tests with their owner: `button.test.tsx` beside `button.tsx`, or
+`home-search.test.ts` beside `home-search.ts`. Put cross-component workflows
+in `wishlist-page.<workflow>.test.tsx` beside the page. Keep router tests next
+to `src/router.tsx`, outside the file-based routes. Do not add empty suites.
 
 Tests cover routing, wishlist rules, page interactions, persistence, and native/
 Radix ref forwarding. Keep tests focused on observable behavior. Mock external

@@ -1,6 +1,6 @@
 # Sowon List frontend
 
-Sowon List provides title-based deal search, price and discount filters, and a
+Sowon List provides title-based deal search, price and discount filters, and
 an account wishlist with target prices.
 
 This app uses React, TypeScript, TanStack Router, React Query, shadcn components,
@@ -13,26 +13,14 @@ npm install
 npm run dev
 ```
 
-## Checks
-
-```sh
-npm run build
-npm test
-npm run typecheck
-```
-
 Vite runs on port 5173 by default and forwards `/api/*` requests to
 `http://localhost:8080`. Run Spring and its PostgreSQL database to use the API.
 Set `SOWON_BACKEND_ORIGIN` to point Vite at a different backend in development
 or production preview (`npm run preview`).
 
 The browser calls Spring's `GET /api/stores` and `GET /api/deals/search`.
-The catalog displays regional stores above US-only stores. Both groups are
-selectable, but the backend currently only returns US deals. Search URLs use
-catalog IDs such as `cheapshark:1`; old numeric IDs still work. Saved deal links
-still redirect through CheapShark.
-The app can show a cached copy of both groups while refreshing or if the
-request fails.
+The catalog contains regional and US-only stores. Search URLs use catalog IDs
+such as `cheapshark:1`; old numeric IDs still work.
 The signed-in wishlist is loaded and saved through `/api/wishlist/items`.
 Search is public. Wishlist writes use the session cookie and a CSRF token.
 Saved prices and availability are stored snapshots, not live checks. The old
@@ -60,23 +48,46 @@ without a fragment.
 The Vite proxy is for local development and preview; no frontend server is
 required in production.
 
-## Styling
-
-Shared app styles are in `src/styles.scss`. Keep custom styles in an SCSS
-partial beside their component group or feature page, and load each partial
-once with `@use` in `src/styles.scss`. Components styled only with utilities
-don't need a partial. Tailwind and the shadcn theme stay in `src/tailwind.css`,
-which loads before the app stylesheet.
-
 ## Frontend organization
 
 `src/routes/index.tsx` registers the home page. The store catalog calls
 `useStores` to load the catalog into Redux after mount. The deal search
-query lives in `src/features/wishlist`. Reusable UI primitives live in
-`components/common`; shadcn's UI
-alias points there as well.
+query and shared URL validation live in `src/features/wishlist`.
+
+Group components by the part of the page they serve. Give each component
+and feature page a folder matching its filename. For example:
+
+```text
+src/components/search/search-panel/
+  search-panel.tsx
+  search-panel.scss
+```
+
+Import custom styles from the component with `import "./search-panel.scss";`.
+Skip the stylesheet if shared styles and Tailwind utilities are enough.
+Keep global and shared rules in `src/styles.scss`, Sass values and mixins in
+`src/styles/_theme.scss`, and Tailwind and the shadcn theme in `src/tailwind.css`.
+
+Use relative imports inside a component folder. Import other components
+directly, for example `import { Button } from "@/components/common/button/button";`.
+The shadcn UI alias points to `src/components/common`. Move generated controls
+into matching folders and update their imports rather than adding barrel files.
 
 Import values and types explicitly from their defining modules. Use inline
 `export const`, `export type`, and `export interface` declarations. Default
 exports remain for framework entry points and configuration. React components
 accept refs as props. Do not edit the generated `src/routeTree.gen.ts`.
+
+## Tests and checks
+
+Put tests beside the code they exercise, for example `button.test.tsx` or
+`home-search.test.ts`. Tests that exercise multiple sections of the page live
+in `src/features/wishlist/wishlist-page/`, split by workflow. Use `src/test/`
+for shared fixtures, API mocks, the page renderer, and jsdom setup.
+
+```sh
+npm run typecheck
+npm run lint
+npm test
+npm run build
+```
