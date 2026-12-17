@@ -13,6 +13,7 @@ import java.net.SocketTimeoutException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -25,6 +26,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.patryk.sowon_list.cheapshark.CheapSharkCatalog.Status;
 import com.patryk.sowon_list.cheapshark.CheapSharkClient.UnavailableException;
+import com.patryk.sowon_list.pricing.ListingKey;
 
 class CheapSharkTests {
     private static final String BASE_URL = "https://cheapshark.example/api/1.0";
@@ -111,6 +113,50 @@ class CheapSharkTests {
                 () -> client.searchDeals("Example", List.of(), null));
         assertThat(timeout.status()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT);
         assertThat(malformed.status()).isEqualTo(HttpStatus.BAD_GATEWAY);
+        http.verify();
+    }
+
+    @Test
+    void looksUpDistinctGamesAndOnlyReturnsUnambiguousWatchedSellerQuotes() {
+        http.expect(requestTo(BASE_URL + "/games?ids=128,612")).andRespond(withSuccess("""
+                {
+                  "612":{"deals":[
+                    {"storeID":"15","dealID":"Ab%2B%2F%3D","price":"2.49","retailPrice":"19.99"},
+                    {"storeID":"21","dealID":"free","price":"0.00"},
+                    {"storeID":"23","dealID":"unused","price":"1.00"}
+                  ]},
+                  "128":{"deals":[
+                    {"storeID":"15","dealID":"a","price":"1.00"},
+                    {"storeID":"15","dealID":"b","price":"1.50"},
+                    {"storeID":"21","dealID":"bad%","price":"2.00"},
+                    {"storeID":"23","dealID":"c","price":"1.999"},
+                    {"storeID":"27","dealID":"d","price":"unknown"}
+                  ]},
+                  "999":{"deals":[{"storeID":"15","dealID":"other","price":"1.99"}]}
+                }
+                """, MediaType.APPLICATION_JSON));
+        var first = new ListingKey("cheapshark:15", "612", "US");
+        var second = new ListingKey("cheapshark:21", "612", "US");
+        var quotes = client.lookupGames(Set.of(first, second, new ListingKey("cheapshark:15", "128", "US"),
+                new ListingKey("cheapshark:21", "128", "US"), new ListingKey("cheapshark:23", "128", "US"),
+                new ListingKey("cheapshark:27", "128", "US")));
+        assertThat(quotes).containsOnlyKeys(first, second);
+        assertThat(quotes.get(first).price().currentPrice()).isEqualByComparingTo("2.49");
+        assertThat(quotes.get(first).price().currency()).isEqualTo("USD");
+        assertThat(quotes.get(first).url()).isEqualTo("https://www.cheapshark.com/redirect?dealID=Ab%2B%2F%3D");
+        assertThat(quotes.get(second).price().currentPrice()).isZero();
+        http.verify();
+    }
+
+    @Test
+    void gameLookupSharesRateLimitWithInteractiveRequests() {
+        http.expect(requestTo(BASE_URL + "/games?ids=612")).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, "900"));
+        var key = new ListingKey("cheapshark:15", "612", "US");
+        assertThat(catchThrowableOfType(UnavailableException.class, () -> client.lookupGames(Set.of(key)))
+                .retryAt()).isEqualTo(START.plusSeconds(900));
+        assertThat(catchThrowableOfType(UnavailableException.class, () -> client.lookupDeal("example"))
+                .retryAt()).isEqualTo(START.plusSeconds(900));
         http.verify();
     }
 

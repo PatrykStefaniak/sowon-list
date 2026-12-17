@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -32,6 +33,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.patryk.sowon_list.cheapshark.CheapSharkCatalog;
+import com.patryk.sowon_list.cheapshark.CheapSharkClient;
 import com.patryk.sowon_list.pricing.ListingKey;
 import com.patryk.sowon_list.pricing.ListingObservation;
 import com.patryk.sowon_list.pricing.PriceObservation;
@@ -54,6 +57,10 @@ class PriceRefreshTests {
     private final String store = "test-" + UUID.randomUUID();
     private final RegionalStores registry = mock(RegionalStores.class);
     private final RegionalStoreAdapter adapter = mock(RegionalStoreAdapter.class);
+    private final CheapSharkCatalog catalog = mock(CheapSharkCatalog.class);
+    private final CheapSharkClient client = mock(CheapSharkClient.class);
+    private final List<Long> fixtureStores = new ArrayList<>();
+    private CheapSharkRefresh cheapShark;
     private final Clock clock = mock(Clock.class);
     private final List<Request> requests = new ArrayList<>();
     private OffsetDateTime now = START;
@@ -64,8 +71,7 @@ class PriceRefreshTests {
 
     @BeforeEach
     void prepare() {
-        storeId = jdbc.sql("INSERT INTO stores (slug, name, source) VALUES (?, ?, 'regional') RETURNING id")
-                .params(store, store).query(Long.class).single();
+        storeId = fixtureStore(store);
         when(clock.instant()).thenAnswer(call -> now.toInstant());
         when(clock.getZone()).thenReturn(ZoneOffset.UTC);
         when(registry.activeMarkets(store)).thenReturn(MARKETS);
@@ -79,7 +85,15 @@ class PriceRefreshTests {
             requests.add(new Request(region, ids));
             return reply.apply(ids, region);
         }).when(adapter).refresh(anySet(), anyString());
-        worker = new PriceRefreshScheduler(registry, listings, Set.of(store), clock);
+        cheapShark = new CheapSharkRefresh(listings, catalog, client);
+        worker = new PriceRefreshScheduler(registry, listings, cheapShark, Set.of(store), clock);
+    }
+
+    private long fixtureStore(String slug) {
+        long id = jdbc.sql("INSERT INTO stores (slug, name, source) VALUES (?, ?, 'regional') RETURNING id")
+                .params(slug, slug).query(Long.class).single();
+        fixtureStores.add(id);
+        return id;
     }
 
     @AfterEach
@@ -88,12 +102,12 @@ class PriceRefreshTests {
             jdbc.sql("DELETE FROM users WHERE email LIKE ?").param(store + "-%@example.test").update();
             jdbc.sql("""
                     DELETE FROM price_history p USING listings l, games g
-                    WHERE p.listing_id = l.id AND l.game_id = g.id AND g.store_id = ?
-                    """).param(storeId).update();
-            jdbc.sql("DELETE FROM listings l USING games g WHERE l.game_id = g.id AND g.store_id = ?")
-                    .param(storeId).update();
-            jdbc.sql("DELETE FROM games WHERE store_id = ?").param(storeId).update();
-            jdbc.sql("DELETE FROM stores WHERE id = ?").param(storeId).update();
+                    WHERE p.listing_id = l.id AND l.game_id = g.id AND g.store_id IN (:ids)
+                    """).param("ids", fixtureStores).update();
+            jdbc.sql("DELETE FROM listings l USING games g WHERE l.game_id = g.id AND g.store_id IN (:ids)")
+                    .param("ids", fixtureStores).update();
+            jdbc.sql("DELETE FROM games WHERE store_id IN (:ids)").param("ids", fixtureStores).update();
+            jdbc.sql("DELETE FROM stores WHERE id IN (:ids)").param("ids", fixtureStores).update();
         });
     }
 
@@ -118,9 +132,9 @@ class PriceRefreshTests {
     }
 
     @Test
-    void skipsDisabledOrExcludedStoresAndNeverClaimsCheapShark() {
+    void directWorkerSkipsDisabledOrExcludedStoresAndNeverClaimsCheapShark() {
         long id = listing("1", "PL", 1);
-        new PriceRefreshScheduler(registry, listings, Set.of(), clock).poll();
+        new PriceRefreshScheduler(registry, listings, cheapShark, Set.of(), clock).poll();
         jdbc.sql("UPDATE stores SET enabled = false WHERE id = ?").param(storeId).update();
         worker.poll();
         jdbc.sql("UPDATE stores SET enabled = true WHERE id = ?").param(storeId).update();
@@ -131,6 +145,139 @@ class PriceRefreshTests {
         String slug = "cheapshark:" + (9000000000L + storeId);
         jdbc.sql("UPDATE stores SET slug = ?, source = 'cheapshark' WHERE id = ?").params(slug, storeId).update();
         assertThat(listings.claim(slug, MARKETS.keySet(), now)).isEmpty();
+        verifyNoInteractions(catalog, client);
+    }
+
+    @Test
+    void cheapSharkBatchesWatchedUsSellersAndUpdatesRedirectsWithoutDuplicatingHistory() {
+        long otherStore = fixtureStore(store + "-second");
+        String first = cheapSharkSeller(storeId);
+        String second = cheapSharkSeller(otherStore);
+        long shared = listing("612", "US", 10);
+        long other = listing(otherStore, "612", "US", 1);
+        long unwatched = listing("128", "US", 0);
+        long wrongMarket = listing("612", "PL", 1);
+        long wrongCurrency = listing("129", "US", 1);
+        jdbc.sql("UPDATE listings SET currency = 'EUR' WHERE id = ?").param(wrongCurrency).update();
+        worker.poll();
+        verifyNoInteractions(catalog, client);
+        enableCheapShark(first, second);
+        var a = new ListingKey(first, "612", "US");
+        var b = new ListingKey(second, "612", "US");
+        var batches = new ArrayList<Set<ListingKey>>();
+        when(client.lookupGames(anySet())).thenAnswer(call -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            batches.add(call.getArgument(0));
+            assertThat(listings.claimCheapShark(Set.of(first, second), now)).isEmpty();
+            return switch (batches.size()) {
+                case 1 -> Map.of(a, quote(a, 5, "old"), b, quote(b, 10, "other"));
+                case 2 -> Map.of(a, quote(a, 5, "new")); // Missing seller is not a delisting.
+                default -> {
+                    jdbc.sql("DELETE FROM wishlist_items WHERE listing_id = ?").param(other).update();
+                    yield Map.of(a, quote(a, 4, "sale"), b, quote(b, 2, "gone"));
+                }
+            };
+        });
+        worker.poll();
+        worker.poll();
+        assertThat(batches).containsExactly(Set.of(a, b));
+        assertThat(state(shared)).isEqualTo(new State("5.00", true, START, START.plusHours(12)));
+        assertThat(history(other)).containsExactly("10.00");
+        for (long id : List.of(unwatched, wrongMarket, wrongCurrency)) {
+            assertThat(state(id).next()).isEqualTo(START);
+        }
+        now = START.plusHours(12);
+        worker.poll();
+        assertThat(url(shared)).isEqualTo(CheapSharkClient.redirectUrl("new"));
+        assertThat(history(shared)).containsExactly("5.00");
+        assertThat(state(other).checked()).isEqualTo(START);
+        assertThat(state(other).next()).isBetween(now.plusMinutes(5), now.plusMinutes(6));
+        assertThat(url(other)).isEqualTo(CheapSharkClient.redirectUrl("other"));
+        now = now.plusHours(12);
+        worker.poll();
+        assertThat(history(shared)).containsExactly("5.00", "4.00");
+        assertThat(history(other)).containsExactly("10.00");
+        jdbc.sql("DELETE FROM wishlist_items WHERE listing_id = ?").param(shared).update();
+        now = now.plusHours(12);
+        worker.poll();
+        assertThat(batches).hasSize(3);
+    }
+
+    @Test
+    void cheapSharkRequiresActiveEnabledSellersAndHonorsCooldown() {
+        String seller = cheapSharkSeller(storeId);
+        long id = listing("612", "US", 1);
+        enableCheapShark();
+        worker.poll();
+        enableCheapShark(seller);
+        jdbc.sql("UPDATE stores SET enabled = false WHERE id = ?").param(storeId).update();
+        worker.poll();
+        verifyNoInteractions(client);
+        assertThat(state(id).next()).isEqualTo(START);
+        jdbc.sql("UPDATE stores SET enabled = true WHERE id = ?").param(storeId).update();
+        var deadline = now.plusHours(2);
+        when(client.lookupGames(anySet())).thenThrow(new Failure(HttpStatus.SERVICE_UNAVAILABLE, deadline));
+        worker.poll();
+        assertThat(state(id).next()).isBetween(deadline, deadline.plusMinutes(1));
+        assertThat(state(id).checked()).isNull();
+        assertThat(history(id)).isEmpty();
+    }
+
+    @Test
+    void cheapSharkSkipsTheWholeGameWhenAnotherWorkerHoldsItsFirstSeller() {
+        long otherStore = fixtureStore(store + "-second");
+        var sellers = Set.of(cheapSharkSeller(storeId), cheapSharkSeller(otherStore));
+        long first = listing("612", "US", 1);
+        listing(otherStore, "612", "US", 1);
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            jdbc.sql("SELECT id FROM listings WHERE id = ? FOR UPDATE").param(first).query(Long.class).single();
+            var other = CompletableFuture.supplyAsync(() -> listings.claimCheapShark(sellers, now));
+            assertThat(other.orTimeout(3, TimeUnit.SECONDS).join()).isEmpty();
+        });
+        assertThat(listings.claimCheapShark(sellers, now)).hasSize(2);
+    }
+
+    @Test
+    void cheapSharkDoesNotEvenRequestTheCatalogWhenIdle() {
+        var idle = mock(ListingRefreshRepository.class);
+        new CheapSharkRefresh(idle, catalog, client).poll(clock);
+        verifyNoInteractions(catalog, client);
+    }
+
+    @Test
+    void cheapSharkLimitsDistinctGamesRatherThanSellers() {
+        long otherStore = fixtureStore(store + "-second");
+        var sellers = Set.of(cheapSharkSeller(storeId), cheapSharkSeller(otherStore));
+        for (int i = 1; i <= 26; i++) {
+            listing(String.valueOf(i), "US", 1);
+        }
+        listing(otherStore, "1", "US", 1);
+        var page = listings.claimCheapShark(sellers, now);
+        assertThat(page).hasSize(26);
+        assertThat(page.stream().map(claim -> claim.key().productId()).distinct()).hasSize(25);
+        assertThat(listings.claimCheapShark(sellers, now)).singleElement()
+                .satisfies(claim -> assertThat(claim.key().productId()).isEqualTo("26"));
+    }
+
+    private String cheapSharkSeller(long id) {
+        String slug = "cheapshark:" + (9000000000L + id);
+        jdbc.sql("UPDATE stores SET slug = ?, source = 'cheapshark' WHERE id = ?").params(slug, id).update();
+        return slug;
+    }
+
+    private void enableCheapShark(String... sellers) {
+        var entries = List.of(sellers).stream().map(s -> new CheapSharkCatalog.StoreEntry(s, s, "US")).toList();
+        when(catalog.snapshot()).thenReturn(new CheapSharkCatalog.Snapshot(entries, CheapSharkCatalog.Status.FRESH, null));
+        worker = new PriceRefreshScheduler(registry, listings, cheapShark, Set.of("cheapshark"), clock);
+    }
+
+    private CheapSharkClient.Quote quote(ListingKey key, int price, String dealId) {
+        return new CheapSharkClient.Quote(new PriceObservation(key, "USD", BigDecimal.valueOf(price), now),
+                CheapSharkClient.redirectUrl(dealId));
+    }
+
+    private String url(long id) {
+        return jdbc.sql("SELECT url FROM listings WHERE id = ?").param(id).query(String.class).single();
     }
 
     @Test
@@ -186,7 +333,7 @@ class PriceRefreshTests {
         var firstWorker = CompletableFuture.runAsync(worker::poll);
         try {
             started.orTimeout(5, TimeUnit.SECONDS).join();
-            var otherWorker = new PriceRefreshScheduler(registry, listings, Set.of(store), clock);
+            var otherWorker = new PriceRefreshScheduler(registry, listings, cheapShark, Set.of(store), clock);
             otherWorker.poll();
             assertThat(requests).hasSize(1);
             now = now.plusMinutes(3);
@@ -288,10 +435,14 @@ class PriceRefreshTests {
     }
 
     private long listing(String id, String region, int watchers) {
+        return listing(storeId, id, region, watchers);
+    }
+
+    private long listing(long seller, String id, String region, int watchers) {
         long game = jdbc.sql("""
                 INSERT INTO games(store_id, store_product_id, title) VALUES (?, ?, 'Refresh fixture')
                 ON CONFLICT (store_id, store_product_id) DO UPDATE SET title = EXCLUDED.title RETURNING id
-                """).params(storeId, id).query(Long.class).single();
+                """).params(seller, id).query(Long.class).single();
         long listing = jdbc.sql("""
                 INSERT INTO listings(game_id, region_code, url, currency, next_check_at)
                 VALUES (?, ?, 'https://example.test/game', ?, ?) RETURNING id

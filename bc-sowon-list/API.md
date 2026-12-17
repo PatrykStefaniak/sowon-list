@@ -140,7 +140,8 @@ as attempted providers. Database errors are never hidden as partial success.
 The scheduler is **off by default**, independently of the Steam and GOG
 adapter switches. To opt in locally, set these Spring properties in
 [application.properties](src/main/resources/application.properties) and restart
-the backend. Only the first line is needed to enable polling; the rest show defaults.
+the backend. Only the first line is needed to enable direct polling for
+enabled adapters; the rest show defaults.
 
 ```properties
 sowon.pricing.refresh-enabled=true
@@ -152,21 +153,38 @@ sowon.pricing.refresh-interval=PT12H
 The poll interval is the wait before the first scan and between completed
 scans. It is not the price-check frequency. A confirmed add or refresh sets
 `next_check_at` to the observation time plus the refresh interval. Changing
-the interval does not rewrite existing due dates. Set `refresh-stores` to
-just `steam` or `gog` to pause one store without disabling its search or adds.
+the interval does not rewrite existing due dates. Remove a source from
+`refresh-stores` to pause it without disabling its search or adds.
 Removing the last watcher stops future requests, not history retention.
-CheapShark is never polled.
 
-Each scan claims up to eight due listings per enabled store in supported
+Each scan claims up to eight due listings per enabled direct store in supported
 countries. The two-minute claim uses `next_check_at`, so another worker can
 recover abandoned work. Steam groups IDs by country and batch size; GOG
 checks one ID at a time. Both share the corresponding client's request
 budget with search and adds. No database lock spans a retailer request.
 
+**CheapShark is an explicit opt-in.** To include it, replace the store list with
+`sowon.pricing.refresh-stores=steam,gog,cheapshark` (or just `cheapshark`
+for US sellers only). No key, migration or re-adding saved games is needed.
+Only due, watched US/USD listings at locally enabled sellers in a fresh
+CheapShark store snapshot qualify. An idle scan makes no CheapShark requests.
+With demand, each scan uses at most one `GET /games?ids=...` price request
+for up to 25 distinct game IDs across sellers and users. The seller catalog
+is cached separately. A match requires both the saved game ID and seller ID;
+an updated deal ID replaces the CheapShark redirect even if the price is unchanged.
+An absent, malformed or ambiguous offer keeps the previous price and link.
+CheapShark never supplies a fallback for a direct store. Its HTTP 429 cooldown
+is shared with search, adds and the seller catalog.
+
+[CheapShark's usage notes](https://apidocs.cheapshark.com/) favor user-driven
+queries, warn against excessive automated catalog collection and require
+CheapShark deal links. They do not specify an approved recurring polling rate.
+Confirm the intended usage and link requirements before production rollout.
+
 A confirmed price updates freshness and availability. Only the first price
 and subsequent changes append history. Explicit unavailability retains the
-last price and remains eligible for rechecking. Neither storefront currently
-provides a verified delisting signal on its price-only endpoint, so missing
+last price and remains eligible for rechecking. No current refresh source
+provides a verified delisting signal on its price endpoint, so missing
 or invalid quotes do not mark a listing unavailable. Failures retain the
 previous price, currency, availability and last confirmed timestamp. Retries
 back off from five minutes to an hour based on how overdue the listing is,

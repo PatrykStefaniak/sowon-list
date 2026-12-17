@@ -32,18 +32,21 @@ class PriceRefreshScheduler {
     private static final Logger log = LoggerFactory.getLogger(PriceRefreshScheduler.class);
     private final RegionalStores registry;
     private final ListingRefreshRepository listings;
+    private final CheapSharkRefresh cheapShark;
     private final Set<String> stores;
     private final Clock clock;
 
     @Autowired
-    PriceRefreshScheduler(RegionalStores registry, ListingRefreshRepository listings,
+    PriceRefreshScheduler(RegionalStores registry, ListingRefreshRepository listings, CheapSharkRefresh cheapShark,
             @Value("${sowon.pricing.refresh-stores:steam,gog}") Set<String> stores) {
-        this(registry, listings, stores, Clock.systemUTC());
+        this(registry, listings, cheapShark, stores, Clock.systemUTC());
     }
 
-    PriceRefreshScheduler(RegionalStores registry, ListingRefreshRepository listings, Set<String> stores, Clock clock) {
+    PriceRefreshScheduler(RegionalStores registry, ListingRefreshRepository listings, CheapSharkRefresh cheapShark,
+            Set<String> stores, Clock clock) {
         this.registry = registry;
         this.listings = listings;
+        this.cheapShark = cheapShark;
         this.stores = stores;
         this.clock = clock;
     }
@@ -52,6 +55,10 @@ class PriceRefreshScheduler {
             initialDelayString = "${sowon.pricing.poll-interval:PT1M}")
     void poll() {
         for (String store : stores) {
+            if ("cheapshark".equals(store)) {
+                cheapShark.poll(clock);
+                continue;
+            }
             var markets = registry.activeMarkets(store);
             if (markets.isEmpty()) {
                 continue;

@@ -10,8 +10,11 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,10 +45,12 @@ public class CheapSharkClient {
     public static final String STORE_ID_PREFIX = "cheapshark:";
     public static final String REGION = "US";
     public static final String CURRENCY = "USD";
+    public static final int MAX_GAME_IDS = 25;
 
     private static final ParameterizedTypeReference<List<Shop>> SHOPS = new ParameterizedTypeReference<>() {};
     private static final ParameterizedTypeReference<List<Deal>> DEALS = new ParameterizedTypeReference<>() {};
     private static final ParameterizedTypeReference<DealDetails> DEAL_DETAILS = new ParameterizedTypeReference<>() {};
+    private static final ParameterizedTypeReference<Map<String, GameDetails>> GAMES = new ParameterizedTypeReference<>() {};
     private static final long LAST_SUPPORTED_RELEASE_SECOND = Instant.parse("9999-12-31T23:59:59Z").getEpochSecond();
     private static final Duration DEFAULT_BACKOFF = Duration.ofSeconds(30);
     // CheapShark treats upperPrice=50 as no limit. Apply the exact cap locally too.
@@ -106,6 +111,62 @@ public class CheapSharkClient {
         }
         return details.gameInfo();
     }
+
+    /** One game may have several watched sellers. Never substitute another seller's cheapest offer. */
+    public Map<ListingKey, Quote> lookupGames(Set<ListingKey> watched) {
+        List<String> ids = watched.stream().map(ListingKey::productId).distinct().sorted().toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        if (ids.size() > MAX_GAME_IDS || !ids.stream().allMatch(CheapSharkClient::isProviderId)) {
+            throw new IllegalArgumentException("Invalid CheapShark game batch.");
+        }
+        var games = get(http.get().uri(uri -> uri.path("/games")
+                .queryParam("ids", String.join(",", ids)).build()), GAMES);
+        var checkedAt = clock.instant().atOffset(ZoneOffset.UTC);
+        Map<ListingKey, Quote> quotes = new HashMap<>();
+        Set<ListingKey> seen = new HashSet<>();
+        for (String id : ids) {
+            GameDetails game = games.get(id);
+            if (game == null || game.deals() == null) {
+                continue;
+            }
+            for (GameDeal deal : game.deals()) {
+                if (deal == null || !isProviderId(deal.storeID())) {
+                    continue;
+                }
+                var key = new ListingKey(STORE_ID_PREFIX + deal.storeID(), id, REGION);
+                if (!watched.contains(key)) {
+                    continue;
+                }
+                if (!seen.add(key)) {
+                    quotes.remove(key); // Ambiguous seller match; retry rather than guessing.
+                    continue;
+                }
+                if (deal.price() == null || deal.dealID() == null || deal.dealID().isBlank()) {
+                    continue;
+                }
+                try {
+                    var price = new PriceObservation(key, CURRENCY, new BigDecimal(deal.price()), checkedAt);
+                    String decoded = UriUtils.decode(deal.dealID(), StandardCharsets.UTF_8);
+                    if (!decoded.isBlank()) {
+                        quotes.put(key, new Quote(price, redirectUrl(decoded)));
+                    }
+                } catch (IllegalArgumentException invalid) {
+                    // A malformed amount or escape sequence must not invalidate unrelated sellers.
+                }
+            }
+        }
+        return quotes;
+    }
+
+    public record Quote(PriceObservation price, String url) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record GameDetails(List<GameDeal> deals) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record GameDeal(String storeID, String dealID, String price) {}
 
     public static String redirectUrl(String decodedDealId) {
         return "https://www.cheapshark.com/redirect?dealID=" + UriUtils.encode(decodedDealId, StandardCharsets.UTF_8);
