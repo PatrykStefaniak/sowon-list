@@ -1,6 +1,7 @@
 import type { Deal } from "@/lib/deals-api";
 import {
   WishlistRequestError,
+  type WishlistAddOffer,
   type WishlistItem,
   type WishlistListingKey,
 } from "@/lib/wishlist-api";
@@ -8,8 +9,20 @@ import {
 export const wishlistListingId = ({ storeId, productId, region }: WishlistListingKey) =>
   JSON.stringify([storeId, productId, region]);
 
-export const dealListingId = ({ storeId, gameID, region }: Deal) =>
-  wishlistListingId({ storeId, productId: gameID, region });
+export const dealSelectionId = (deal: Deal) =>
+  "dealID" in deal ? deal.dealID : wishlistListingId(deal);
+
+export const toWishlistOffer = (deal: Deal): WishlistAddOffer =>
+  "dealID" in deal
+    ? { storeId: deal.storeId, dealId: deal.dealID, region: deal.region }
+    : { storeId: deal.storeId, productId: deal.productId, region: deal.region };
+
+export const formatPrice = (amount: number, currency: string) =>
+  new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency,
+    maximumFractionDigits: 2,
+  }).format(amount);
 
 export const meetsTarget = ({
   currentPrice,
@@ -19,7 +32,7 @@ export const meetsTarget = ({
   isAvailable && currentPrice !== null && targetPrice !== null && currentPrice <= targetPrice;
 
 export const parseWishlistTarget = (value: string): number | null | undefined => {
-  const trimmed = value.trim();
+  const trimmed = value.trim().replace(",", ".");
   if (!trimmed) return null;
   if (!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(trimmed)) return undefined;
   const amount = Number(trimmed);

@@ -2,11 +2,15 @@
 
 .wish__targets {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   gap: 0.4rem;
   align-items: center;
   color: theme.$green-dim;
+  .wish__currency {
+    font-size: 0.75rem;
+  }
   input {
+    min-width: 0;
     height: 2rem;
     font-size: 0.75rem;
   }

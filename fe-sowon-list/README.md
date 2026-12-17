@@ -19,8 +19,17 @@ Set `SOWON_BACKEND_ORIGIN` to point Vite at a different backend in development
 or production preview (`npm run preview`).
 
 The browser calls Spring's `GET /api/stores` and `GET /api/deals/search`.
-The catalog contains regional and US-only stores. Search URLs use catalog IDs
-such as `cheapshark:1`; old numeric IDs still work.
+The country selector uses the backend catalog's active markets. To test both
+regional stores locally, start Spring with `SOWON_STEAM_ENABLED=true` and
+`SOWON_GOG_ENABLED=true`. No frontend API keys are needed. Both switches are
+off by default, leaving US-only sellers available through CheapShark.
+
+Search links such as `/?q=Portal&region=PL` use a two-letter country code;
+links without a country default to US. Store filters use catalog IDs such as
+`steam`, `gog` or `cheapshark:2`; old numeric IDs still work. Switching countries
+reruns the last submitted title, clears the price cap and result selection,
+and removes incompatible stores. Unsubmitted edits stay separate.
+
 The signed-in wishlist is loaded and saved through `/api/wishlist/items`.
 Search is public. Wishlist writes use the session cookie and a CSRF token.
 Saved prices and availability are stored snapshots, not live checks. The old

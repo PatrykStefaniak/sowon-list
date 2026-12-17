@@ -26,6 +26,11 @@ export const searchUiSlice = createSlice({
       state.selectedIds = [];
       state.selectionVersion++;
     },
+    marketChanged: (state, { payload }: PayloadAction<StoreDraft>) => {
+      state.storeDraft = payload;
+      state.selectedIds = [];
+      state.selectionVersion++;
+    },
     storeToggled: (
       state,
       { payload }: PayloadAction<{ identity: string; submittedStores: string[]; id: string }>,

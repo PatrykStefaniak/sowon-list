@@ -8,7 +8,8 @@ import { searchUiSlice } from "@/stores/search-ui-slice";
 import { useDealSearch } from "@/features/wishlist/wishlist-queries";
 import { useAppDispatch, useAppSelector } from "@/stores/use-app-store";
 import {
-  dealListingId,
+  dealSelectionId,
+  toWishlistOffer,
   passesFilters,
   wishlistListingId,
   wishlistRetryAt,
@@ -36,7 +37,7 @@ const addErrorMessage = (error: unknown, offers: Deal[], retryAt: number, now: n
       return `Could not save ${listing}. Deselect it or search again for a current offer.`;
     }
     if (error.status === 409) {
-      return `Could not save ${listing} because it conflicts with a saved target. Reload your wishlist to check it.`;
+      return `Could not save ${listing} because its target or currency conflicts with a saved listing. Reload your wishlist to check it.`;
     }
     if (error.status === 503 && retryAt > now) {
       return "The store is rate-limiting requests. Adding will be available again after the cooldown.";
@@ -48,8 +49,8 @@ const addErrorMessage = (error: unknown, offers: Deal[], retryAt: number, now: n
 type ResultsPanelProps = { accountId: string | undefined; wishlist: WishlistState };
 
 export const ResultsPanel = ({ accountId, wishlist }: ResultsPanelProps) => {
-  const { q, stores = [], maxPrice, minDiscount } = homeRoute.useSearch();
-  const identity = getSearchIdentity(q, stores);
+  const { q, stores = [], region = "US", maxPrice, minDiscount } = homeRoute.useSearch();
+  const identity = getSearchIdentity(q, stores, region);
   const dispatch = useAppDispatch();
   const searchUi = useAppSelector((state) => state.searchUi);
   const { selectionVersion } = searchUi;
@@ -69,22 +70,40 @@ export const ResultsPanel = ({ accountId, wishlist }: ResultsPanelProps) => {
 
   const inWishlist = new Set(wishlist.items?.map(wishlistListingId));
   const selected = new Set(searchUi.identity === identity ? searchUi.selectedIds : []);
-  const results = useDealSearch(q, stores);
-  const unsearchedStores = new Set(results.data?.unsearchedStores.map(({ storeId }) => storeId));
+  const results = useDealSearch(q, stores, region);
+  const catalog = useAppSelector((state) => state.storeCatalog.catalog);
+  const names = new Map(
+    [...(catalog?.regionalStores ?? []), ...(catalog?.usOnlyStores ?? [])].map(({ id, name }) => [
+      id,
+      name,
+    ]),
+  );
+  const skipped = results.data?.unsearchedStores ?? [];
+  const unsearchedStores = new Set(skipped.map(({ storeId }) => storeId));
   const allStoresUnsearched =
-    stores.length > 0 && stores.every((id) => unsearchedStores.has(toCatalogStoreId(id)));
+    stores.length > 0
+      ? stores.every((id) => unsearchedStores.has(toCatalogStoreId(id)))
+      : region !== "US" &&
+        skipped.length > 0 &&
+        !results.data?.deals.length &&
+        !catalog?.regionalStores.some(
+          (store) =>
+            store.searchAvailable && store.markets[region] && !unsearchedStores.has(store.id),
+        );
+  const notices = skipped.filter(
+    ({ reason }) =>
+      stores.length > 0 ||
+      !["search_not_implemented", "search_disabled", "unsupported_region"].includes(reason),
+  );
   const deals = allStoresUnsearched ? undefined : results.data?.deals;
   const filtered = (deals ?? []).filter((deal) => passesFilters(deal, maxPrice, minDiscount));
   const eligible = filtered.filter(
-    (deal) =>
-      selected.has(deal.dealID) &&
-      deal.storeId.startsWith("cheapshark:") &&
-      !inWishlist.has(dealListingId(deal)),
+    (deal) => selected.has(dealSelectionId(deal)) && !inWishlist.has(wishlistListingId(deal)),
   );
   const uniqueOffers = new Map<string, Deal>();
 
   for (const offer of eligible) {
-    const listing = dealListingId(offer);
+    const listing = wishlistListingId(offer);
     if (!uniqueOffers.has(listing)) uniqueOffers.set(listing, offer);
   }
 
@@ -103,16 +122,13 @@ export const ResultsPanel = ({ accountId, wishlist }: ResultsPanelProps) => {
     setFailure(undefined);
 
     try {
-      await wishlist.add(
-        offers.map(({ dealID, storeId, region }) => ({ storeId, dealId: dealID, region })),
-        (saved) => {
-          const confirmed = new Set(saved.map(wishlistListingId));
-          const ids = eligible
-            .filter((deal) => confirmed.has(dealListingId(deal)))
-            .map((deal) => deal.dealID);
-          dispatch(searchUiSlice.actions.savedDealsDeselected({ selectionVersion, ids }));
-        },
-      );
+      await wishlist.add(offers.map(toWishlistOffer), (saved) => {
+        const confirmed = new Set(saved.map(wishlistListingId));
+        const ids = eligible
+          .filter((deal) => confirmed.has(wishlistListingId(deal)))
+          .map(dealSelectionId);
+        dispatch(searchUiSlice.actions.savedDealsDeselected({ selectionVersion, ids }));
+      });
     } catch (error) {
       const now = Date.now();
       const until =
@@ -193,18 +209,30 @@ export const ResultsPanel = ({ accountId, wishlist }: ResultsPanelProps) => {
       {q === undefined && <p className="muted">&gt; awaiting input_</p>}
       {results.isFetching && <p className="muted blink">&gt; scanning stores...</p>}
       {results.isError && <p className="error">&gt; Store search is unavailable right now.</p>}
-      {results.isSuccess && !results.isFetching && deals !== undefined && filtered.length === 0 && (
-        <p className="muted">&gt; no matches. loosen your filters.</p>
+      {results.isSuccess && !results.isFetching && (notices.length > 0 || allStoresUnsearched) && (
+        <p role="status" className="muted">
+          {notices.length
+            ? `Could not search: ${notices.map(({ storeId }) => names.get(storeId) ?? storeId).join(", ")}.`
+            : "No stores are available for this market."}
+        </p>
       )}
+      {results.isSuccess &&
+        !results.isFetching &&
+        deals !== undefined &&
+        filtered.length === 0 &&
+        notices.length === 0 && <p className="muted">&gt; no matches. loosen your filters.</p>}
 
       <ul className="results">
         {filtered.map((deal) => (
           <DealRow
-            key={deal.dealID}
+            key={dealSelectionId(deal)}
+            storeName={names.get(deal.storeId) ?? deal.storeId}
             deal={deal}
-            selected={selected.has(deal.dealID)}
-            owned={inWishlist.has(dealListingId(deal))}
-            onToggle={(id) => dispatch(searchUiSlice.actions.dealToggled({ identity, id }))}
+            selected={selected.has(dealSelectionId(deal))}
+            owned={inWishlist.has(wishlistListingId(deal))}
+            onToggle={() =>
+              dispatch(searchUiSlice.actions.dealToggled({ identity, id: dealSelectionId(deal) }))
+            }
           />
         ))}
       </ul>

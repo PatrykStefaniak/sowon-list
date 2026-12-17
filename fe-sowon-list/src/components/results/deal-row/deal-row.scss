@@ -34,13 +34,22 @@
     object-fit: cover;
     border-radius: 4px;
   }
+  &__placeholder {
+    display: grid;
+    place-items: center;
+    background: theme.$line;
+    color: theme.$muted;
+  }
+  &__meta a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
   &__info {
     min-width: 0;
   }
   &__title {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
     font-weight: 600;
   }
   &__price {
@@ -57,7 +66,12 @@
     }
   }
   @media (max-width: 600px) {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.35rem 0.65rem;
+    .deal__price {
+      grid-column: 2;
+      flex-wrap: wrap;
+    }
     .deal__thumb {
       display: none;
     }

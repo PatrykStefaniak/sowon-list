@@ -4,8 +4,8 @@ import { searchUiSlice } from "@/stores/search-ui-slice";
 import { useAppDispatch, useAppSelector } from "@/stores/use-app-store";
 
 export const useStoreDraft = () => {
-  const { q, stores: submittedStores = [] } = homeRoute.useSearch();
-  const identity = getSearchIdentity(q, submittedStores);
+  const { q, stores: submittedStores = [], region = "US" } = homeRoute.useSearch();
+  const identity = getSearchIdentity(q, submittedStores, region);
   const dispatch = useAppDispatch();
   const draft = useAppSelector((state) => state.searchUi.storeDraft);
   const usOnlyStores = useAppSelector((state) => state.storeCatalog.catalog?.usOnlyStores);

@@ -25,10 +25,10 @@ export const postWishlist = vi.fn<(options?: RequestInit) => Promise<Response>>(
 export const patchWishlist = vi.fn<(url: URL, options?: RequestInit) => Promise<Response>>();
 export const deleteWishlist = vi.fn<(url: URL, options?: RequestInit) => Promise<Response>>();
 
-export const expectSearch = (title: string, storeIds: string[]) => {
+export const expectSearch = (title: string, storeIds: string[], region = "US") => {
   const url = searchDeals.mock.lastCall?.[0];
   expect(url?.searchParams.get("title")).toBe(title);
-  expect(url?.searchParams.get("region")).toBe("US");
+  expect(url?.searchParams.get("region")).toBe(region);
   expect(url?.searchParams.getAll("storeIds")).toEqual(storeIds);
   expect(url?.searchParams.has("maxPrice")).toBe(false);
 };

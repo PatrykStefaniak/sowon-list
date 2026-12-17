@@ -57,6 +57,7 @@ describe("Wishlist interactions", () => {
       ...deals[0]!,
       dealID: `offer-${i}`,
       gameID: String(i),
+      productId: String(i),
       title: `Offer ${i}`,
     }));
     searchDeals.mockImplementation(async () =>

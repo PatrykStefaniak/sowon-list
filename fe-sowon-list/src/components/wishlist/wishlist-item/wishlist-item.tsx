@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Trash2, ExternalLink } from "lucide-react";
-import { meetsTarget, wishlistWriteMessage } from "@/lib/wishlist";
+import { formatPrice, meetsTarget, wishlistWriteMessage } from "@/lib/wishlist";
 import {
   WishlistTargets,
   type WishlistTargetsProps,
@@ -14,10 +14,7 @@ export const WishlistItem = ({ item, disabled, onRemove, onUpdate }: WishlistIte
   const [removeError, setRemoveError] = useState<string>();
   const hit = meetsTarget(item);
   const { currency, currentPrice } = item;
-  const price =
-    currentPrice === null
-      ? "Price unknown"
-      : new Intl.NumberFormat(undefined, { style: "currency", currency }).format(currentPrice);
+  const price = currentPrice === null ? "Price unknown" : formatPrice(currentPrice, currency);
 
   const remove = async () => {
     setRemoveError(undefined);
@@ -43,6 +40,7 @@ export const WishlistItem = ({ item, disabled, onRemove, onUpdate }: WishlistIte
       </div>
       <div className="deal__meta">
         <span>{item.storeName}</span>
+        <span>{item.region}</span>
         <span>{price}</span>
         {!item.isAvailable && <span>Unavailable</span>}
         <a href={item.url} target="_blank" rel="noreferrer" aria-label="Open in store">

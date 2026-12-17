@@ -15,12 +15,16 @@
   background: oklch(0.1 0.02 160 / 0.4);
   color: theme.$muted;
   font-size: 0.75rem;
-  &:where(button) {
+  &:enabled {
     cursor: pointer;
     &:hover {
       color: theme.$text;
       border-color: theme.$green-dim;
     }
+  }
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
   }
   &:focus-visible {
     outline: 2px solid theme.$green;

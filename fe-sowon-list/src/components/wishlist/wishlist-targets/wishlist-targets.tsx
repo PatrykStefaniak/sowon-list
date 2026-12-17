@@ -2,7 +2,7 @@ import { useId, useState, type SubmitEvent } from "react";
 import { Target } from "lucide-react";
 import { Button } from "@/components/common/button/button";
 import { Input } from "@/components/common/input/input";
-import { parseWishlistTarget, wishlistWriteMessage } from "@/lib/wishlist";
+import { formatPrice, parseWishlistTarget, wishlistWriteMessage } from "@/lib/wishlist";
 import { WishlistRequestError, type WishlistItem } from "@/lib/wishlist-api";
 import "./wishlist-targets.scss";
 
@@ -50,7 +50,8 @@ export const WishlistTargets = ({ item, disabled, onUpdate }: WishlistTargetsPro
         <Input
           type="text"
           inputMode="decimal"
-          placeholder={`Target (${item.currency})`}
+          placeholder="Target"
+          aria-description={`Amount in ${item.currency} for ${item.storeName}, ${item.region}`}
           aria-label="Target price"
           aria-describedby={error ? errorId : undefined}
           value={value}
@@ -60,10 +61,14 @@ export const WishlistTargets = ({ item, disabled, onUpdate }: WishlistTargetsPro
             setError(undefined);
           }}
         />
+        <span className="wish__currency">{item.currency}</span>
         <Button type="submit" size="sm" variant="outline" disabled={disabled || value === saved}>
           Save target
         </Button>
       </form>
+      {item.targetPrice !== null && (
+        <span className="deal__meta">Target: {formatPrice(item.targetPrice, item.currency)}</span>
+      )}
       {error && (
         <p className="error" role="alert" id={errorId}>
           {error}

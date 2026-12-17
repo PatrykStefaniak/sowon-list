@@ -3,14 +3,16 @@ import { Slider } from "@/components/common/slider/slider";
 import { homeRoute } from "@/features/wishlist/home-search";
 import "./search-filters.scss";
 
-export const SearchFilters = () => {
+export const SearchFilters = ({ currency }: { currency: string | undefined }) => {
   const { maxPrice, minDiscount = 0 } = homeRoute.useSearch();
   const navigate = homeRoute.useNavigate();
 
   return (
     <div className="filters">
       <label className="filters__item">
-        <span className="panel__label">// max price ($)</span>
+        <span className="panel__label">
+          // max price {currency && <span className="uppercase">({currency})</span>}
+        </span>
         <Input
           type="number"
           min={0}

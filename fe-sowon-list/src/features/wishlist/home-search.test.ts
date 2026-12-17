@@ -12,6 +12,12 @@ describe("validateHomeSearch", () => {
     );
   });
 
+  it("treats missing countries as US and separates identical submissions by country", () => {
+    expect(validateHomeSearch({ region: "pl" }).region).toBe("PL");
+    expect(getSearchIdentity("game", [])).toBe(getSearchIdentity("game", [], "US"));
+    expect(getSearchIdentity("game", [], "ES")).not.toBe(getSearchIdentity("game", [], "DE"));
+  });
+
   it("drops malformed parameters without losing valid filters", () => {
     const search = validateHomeSearch({ q: " ", stores: [""], maxPrice: 0, minDiscount: 95 });
     expect(search.q).toBeUndefined();

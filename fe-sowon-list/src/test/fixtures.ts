@@ -11,12 +11,19 @@ export const account: Account = {
 
 export const stores: CatalogSnapshot = {
   regionalStores: [
-    { id: "gog", name: "GOG", baseUrl: null, searchAvailable: false },
+    {
+      id: "gog",
+      name: "GOG",
+      baseUrl: null,
+      searchAvailable: true,
+      markets: { US: "USD", PL: "PLN", ES: "EUR", JP: "JPY" },
+    },
     {
       id: "steam",
       name: "Steam",
       baseUrl: "https://store.steampowered.com",
-      searchAvailable: false,
+      searchAvailable: true,
+      markets: { US: "USD", PL: "PLN", ES: "EUR", JP: "JPY" },
     },
   ],
   usOnlyStores: [
@@ -31,6 +38,8 @@ export const deals: Deal[] = [
   {
     dealID: "first",
     gameID: "1",
+    productId: "1",
+    url: "https://www.cheapshark.com/redirect?dealID=first",
     title: "First game",
     storeID: "1",
     storeId: "cheapshark:1",
@@ -45,6 +54,8 @@ export const deals: Deal[] = [
   {
     dealID: "second",
     gameID: "2",
+    productId: "2",
+    url: "https://www.cheapshark.com/redirect?dealID=second",
     title: "Second game",
     storeID: "7",
     storeId: "cheapshark:7",

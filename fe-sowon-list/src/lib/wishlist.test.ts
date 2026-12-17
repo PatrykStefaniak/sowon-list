@@ -18,6 +18,7 @@ describe("parseWishlistTarget", () => {
   it("distinguishes clearing, zero, and valid decimal amounts", () => {
     expect(parseWishlistTarget(" ")).toBeNull();
     expect(parseWishlistTarget("0")).toBe(0);
+    expect(parseWishlistTarget("10,50")).toBe(10.5);
     expect(parseWishlistTarget(".50")).toBe(0.5);
     expect(parseWishlistTarget("99999999.99")).toBe(99999999.99);
   });

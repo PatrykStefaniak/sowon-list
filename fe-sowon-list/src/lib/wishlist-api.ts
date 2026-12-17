@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { currencySchema, regionSchema } from "@/lib/store-catalog";
 import { requestWithCsrf } from "@/lib/csrf-api";
 
 const itemsPath = "/api/wishlist/items";
@@ -7,10 +8,10 @@ const dateTimeSchema = z.iso.datetime({ offset: true });
 const listingSchema = z.object({
   storeId: z.string(),
   productId: z.string(),
-  region: z.string(),
+  region: regionSchema,
   title: z.string(),
   url: z.string(),
-  currency: z.string(),
+  currency: currencySchema,
   targetPrice: z.number().nullable(),
   addedAt: dateTimeSchema,
 });
@@ -37,10 +38,11 @@ export type WishlistListingKey = Pick<WishlistItem, "storeId" | "productId" | "r
 
 export type WishlistAddOffer = {
   storeId: string;
-  dealId: string;
-  region: "US";
   targetPrice?: number | null;
-};
+} & (
+  | { dealId: string; productId?: never; region: "US" }
+  | { productId: string; dealId?: never; region: string }
+);
 
 export class WishlistRequestError extends Error {
   constructor(
@@ -85,9 +87,10 @@ export const addWishlistItems = async (
     throw new RangeError("A wishlist batch must contain 1–10 offers.");
   }
 
-  const items = offers.map(({ storeId, dealId, region, targetPrice }) => ({
+  const items = offers.map(({ storeId, dealId, productId, region, targetPrice }) => ({
     storeId,
     dealId,
+    productId,
     region,
     targetPrice,
   }));

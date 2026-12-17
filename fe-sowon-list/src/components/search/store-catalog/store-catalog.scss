@@ -1,6 +1,13 @@
 .store-catalog {
   gap: 0.5rem;
   display: grid;
+  &__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
   &__group {
     display: grid;
     gap: 0.35rem;

@@ -103,7 +103,7 @@ describe("Search and store filters", () => {
     expect(getStores).toHaveBeenCalledTimes(2);
   });
 
-  it("sends regional and US picks to the backend without adding a notice for unsearched stores", async () => {
+  it("sends regional and US picks and identifies stores that could not be searched", async () => {
     const router = await renderPage("/?q=game");
     await screen.findByText("First game");
     const regionalStores = within(screen.getByRole("list", { name: "Regional stores" }));
@@ -133,7 +133,7 @@ describe("Search and store filters", () => {
     expect(usSteam).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(runSearch);
     await screen.findByText("First game");
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Could not search: Steam.");
     expect(router.state.location.search.stores).toEqual(["cheapshark:1", "steam"]);
     expectSearch("game", ["cheapshark:1", "steam"]);
   });

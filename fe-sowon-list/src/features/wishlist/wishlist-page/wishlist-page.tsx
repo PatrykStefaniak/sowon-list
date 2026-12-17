@@ -15,8 +15,8 @@ export const WishlistPage = () => {
   const store = useAppStore();
   const { account } = useSession();
   const wishlist = useWishlist(account?.accountId);
-  const { q, stores = [] } = homeRoute.useSearch();
-  const identity = getSearchIdentity(q, stores);
+  const { q, stores = [], region = "US" } = homeRoute.useSearch();
+  const identity = getSearchIdentity(q, stores, region);
 
   useEffect(() => {
     store.dispatch(searchUiSlice.actions.searchChanged(identity));

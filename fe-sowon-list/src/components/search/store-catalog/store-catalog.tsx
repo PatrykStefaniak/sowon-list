@@ -7,33 +7,31 @@ import { StoreCatalogUs } from "@/components/search/store-catalog-us/store-catal
 import { LoadingSpinner } from "@/components/common/loading-spinner/loading-spinner";
 import "./store-catalog.scss";
 
-export const StoreCatalog = () => {
+export const StoreCatalog = ({ region }: { region: string }) => {
   const retryStores = useStores();
   const { picked, clearStores } = useStoreDraft();
   const { catalog, status, error } = useAppSelector((state) => state.storeCatalog);
   const canRetry =
-    status === "failed" || (status === "succeeded" && catalog?.usCatalogStatus === "unavailable");
+    status === "failed" ||
+    (region === "US" && status === "succeeded" && catalog?.usCatalogStatus === "unavailable");
 
   return (
     <div className="store-catalog">
-      <div>
+      <div className="store-catalog__head">
         <div className="panel__label">// stores ({picked.length || "all"})</div>
-        {/* {picked.length > 0 && (
+        {picked.length > 0 && (
           <Button type="button" size="sm" variant="outline" onClick={clearStores}>
             Clear store filters
           </Button>
-        )} */}
+        )}
       </div>
-      {/* <StoreCatalogRegional />
-      <StoreCatalogUs /> */}
-      {/* {(status === "idle" || status === "loading") && ( */}
-      {
-        <>
-          <div className="muted" role="status">
-            <LoadingSpinner startText={catalog ? "Refreshing stores" : "Loading stores..."} />
-          </div>
-        </>
-      }
+      <StoreCatalogRegional region={region} />
+      {region === "US" && <StoreCatalogUs />}
+      {(status === "idle" || status === "loading") && (
+        <div className="muted" role="status">
+          <LoadingSpinner startText={catalog ? "Refreshing stores" : "Loading stores..."} />
+        </div>
+      )}
       {status === "failed" && (
         <p className="error" role="alert">
           {error}
