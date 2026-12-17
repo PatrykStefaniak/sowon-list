@@ -13,6 +13,8 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -32,6 +34,7 @@ import tools.jackson.databind.JsonNode;
 @Component
 @ConditionalOnProperty(name = "sowon.steam.enabled", havingValue = "true")
 public final class SteamClient implements RegionalStoreAdapter {
+    private static final Logger log = LoggerFactory.getLogger(SteamClient.class);
     private static final String STORE = "https://store.steampowered.com";
     private final StorefrontHttp http;
     private final Clock clock;
@@ -110,6 +113,11 @@ public final class SteamClient implements RegionalStoreAdapter {
     }
 
     @Override
+    public int refreshBatchSize() {
+        return batchSize;
+    }
+
+    @Override
     public List<PriceObservation> refresh(Set<String> productIds, String region) {
         List<String> ids = List.copyOf(productIds);
         ids.forEach(this::requireProductId);
@@ -128,7 +136,12 @@ public final class SteamClient implements RegionalStoreAdapter {
                 if (data.has("steam_appid") && !id.equals(appId(data.path("steam_appid")))) {
                     continue;
                 }
-                Price price = price(data.path("price_overview"), region);
+                JsonNode overview = data.path("price_overview");
+                String currency = text(overview, "currency");
+                if (currency != null && !currency.equals(RegionalStores.markets(storeId()).get(region))) {
+                    log.warn("Unexpected Steam currency for app {} in {}; review market settings", id, region);
+                }
+                Price price = price(overview, region);
                 if (price != null) {
                     observations.add(new PriceObservation(new ListingKey(storeId(), id, region),
                             price.currency(), price.current(), checkedAt));

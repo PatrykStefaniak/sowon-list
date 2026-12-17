@@ -112,10 +112,14 @@ class WishlistRepository {
                 .param("release", offer.releaseDate(), Types.DATE).query(Long.class).single();
     }
 
+    OffsetDateTime nextCheckAfter(OffsetDateTime checkedAt) {
+        return checkedAt.plus(refreshInterval);
+    }
+
     SavedListing saveListing(long gameId, PriceObservation item, String url) {
         BigDecimal price = item.currentPrice();
         String currency = item.currency();
-        OffsetDateTime nextCheck = item.checkedAt().plus(refreshInterval);
+        OffsetDateTime nextCheck = nextCheckAfter(item.checkedAt());
         Optional<Long> inserted = jdbc.sql("""
                 INSERT INTO listings (game_id, region_code, url, currency, current_price, last_checked_at, next_check_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -133,9 +137,19 @@ class WishlistRepository {
                 SELECT id, url, currency, current_price, last_checked_at
                 FROM listings WHERE game_id = ? AND region_code = ? FOR UPDATE
                 """).params(gameId, item.key().region())
-                .query((row, number) -> new SavedListing(row.getLong("id"), row.getString("url"),
-                        row.getString("currency"), row.getBigDecimal("current_price"),
-                        row.getObject("last_checked_at", OffsetDateTime.class))).single();
+                .query(WishlistRepository::mapListing).single();
+        return updateLockedListing(previous, item, url);
+    }
+
+    static SavedListing mapListing(ResultSet row, int rowNumber) throws SQLException {
+        return new SavedListing(row.getLong("id"), row.getString("url"), row.getString("currency"),
+                row.getBigDecimal("current_price"), row.getObject("last_checked_at", OffsetDateTime.class));
+    }
+
+    // Both wishlist adds and background checks hold the listing lock through the history write.
+    SavedListing updateLockedListing(SavedListing previous, PriceObservation item, String url) {
+        BigDecimal price = item.currentPrice();
+        String currency = item.currency();
         // All users' targets are denominated in the listing's original currency.
         if (!previous.currency().equals(currency)) {
             throw new CurrencyMismatch();
@@ -147,7 +161,8 @@ class WishlistRepository {
         jdbc.sql("""
                 UPDATE listings SET url = ?, current_price = ?, last_checked_at = ?, next_check_at = ?, is_available = true
                 WHERE id = ?
-                """).params(current.url(), price, current.checkedAt(), nextCheck, previous.id()).update();
+                """).params(current.url(), price, current.checkedAt(), nextCheckAfter(item.checkedAt()), previous.id())
+                .update();
         if (!Objects.equals(previous.price(), price)) {
             recordPrice(current);
         }

@@ -39,7 +39,9 @@ class RegionalMarketsLiveIT {
         var candidate = adapter.search(title, region).stream()
                 .filter(p -> p.key().equals(key)).findFirst().orElseThrow();
         var confirmed = adapter.confirm(productId, region).orElseThrow().observation();
-        var refreshed = adapter.refresh(Set.of(productId), region).getFirst();
+        var result = adapter.refresh(Set.of(productId), region).getFirst();
+        assertThat(result).isInstanceOf(PriceObservation.class);
+        var refreshed = (PriceObservation) result;
         assertThat(candidate.currency()).isEqualTo(stores.activeMarkets(store).get(region));
         for (var quote : List.of(confirmed, refreshed)) {
             assertThat(quote.key()).isEqualTo(key);

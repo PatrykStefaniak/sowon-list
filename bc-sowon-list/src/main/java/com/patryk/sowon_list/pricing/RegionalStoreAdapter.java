@@ -15,8 +15,13 @@ public interface RegionalStoreAdapter {
 
     Optional<ConfirmedOffer> confirm(String productId, String region);
 
-    /** One country per request. Omitted IDs have no confirmed price, not a zero price. */
-    List<PriceObservation> refresh(Set<String> productIds, String region);
+    /** Maximum IDs in one outbound request, so demand can be rechecked between requests. */
+    default int refreshBatchSize() {
+        return 1;
+    }
+
+    /** Omitted IDs have no confirmed observation, not a zero price or proven unavailability. */
+    List<? extends ListingObservation> refresh(Set<String> productIds, String region);
 
     record SearchPreview(ListingKey key, String title, String url, String coverUrl, String currency,
             BigDecimal currentPrice, BigDecimal regularPrice, BigDecimal discountPercent) {

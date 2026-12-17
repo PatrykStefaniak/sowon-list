@@ -15,6 +15,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -34,6 +36,7 @@ import tools.jackson.databind.JsonNode;
 @Component
 @ConditionalOnProperty(name = "sowon.gog.enabled", havingValue = "true")
 public final class GogClient implements RegionalStoreAdapter {
+    private static final Logger log = LoggerFactory.getLogger(GogClient.class);
     private static final String CATALOG = "https://catalog.gog.com/v1/catalog";
     private static final String PRODUCTS = "https://api.gog.com/products/";
     private static final Pattern PRODUCT_ID = Pattern.compile("[1-9][0-9]{0,19}");
@@ -144,6 +147,9 @@ public final class GogClient implements RegionalStoreAdapter {
                 }
                 match = new PriceObservation(new ListingKey(storeId(), id, region), currency, current,
                         OffsetDateTime.now(clock));
+            }
+            if (match == null && !prices.isEmpty()) {
+                log.warn("GOG product {} in {} lacks {}; review market settings", id, region, currency);
             }
             return Optional.ofNullable(match);
         });

@@ -14,7 +14,8 @@ These instructions apply to this backend module. Keep backend-only tasks here; d
 - [The initial schema](src/main/resources/db/migration/V1__init.sql) stores a game's seller-specific metadata once per `(store_id, store_product_id)`. A product has one listing per explicit market, in uppercase two-letter form such as `ES` or `PL`. Currency is explicit and independent of region. Do not infer the market from currency, IP address, or browser locale.
 - A user has one wishlist item per listing. The same product in different markets, or offers from different sellers, may be saved separately. Price history is keyed by listing ID. Do not delete the listing, product, or its price history when an item is removed.
 - Use enabled CheapShark store rows and the provider's active catalog to determine eligible US-only sellers. Use the actual seller ID, not where the game can be redeemed. Do not use CheapShark prices as a fallback for other markets.
-- Steam and GOG adapters are off by default. When enabled, verify direct wishlist adds by product ID and country. Resolve offers before opening the atomic write transaction; recheck account and store eligibility under lock. A confirmed add sets the next check time; scheduled refreshes are not implemented yet.
+- Steam and GOG adapters are off by default. When enabled, verify direct wishlist adds by product ID and country. Resolve offers before opening the atomic write transaction; recheck account and store eligibility under lock.
+- [Background refresh](API.md#background-price-refresh) is independently opt-in. Claim only due, watched regional listings. Recheck demand before retailer calls and writes, keep network I/O outside transactions, and never treat an omitted quote as a zero price or a delisting.
 
 ## Local verification
 

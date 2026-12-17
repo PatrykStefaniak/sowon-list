@@ -7,7 +7,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 
 /** A confirmed price, never a placeholder for a missing quote. */
-public record PriceObservation(ListingKey key, String currency, BigDecimal currentPrice, OffsetDateTime checkedAt) {
+public record PriceObservation(ListingKey key, String currency, BigDecimal currentPrice, OffsetDateTime checkedAt)
+        implements ListingObservation {
     private static final BigDecimal MAX_PRICE = new BigDecimal("99999999.99");
 
     public PriceObservation {
